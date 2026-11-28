@@ -107,6 +107,15 @@ class BleCommunicationService extends ScanningCommunicationService {
   RobotActivity get activity => _session.activity;
 
   @override
+  RobotMode get robotMode => _session.mode;
+
+  @override
+  bool get modeChangePending => _session.modeChangePending;
+
+  @override
+  int? get emergencySecondsRemaining => _session.emergencySecondsRemaining;
+
+  @override
   ConnectedDeviceInfo? get connectedDevice {
     final device = _device;
     if (!_ready || device == null) return null;
@@ -351,6 +360,9 @@ class BleCommunicationService extends ScanningCommunicationService {
         );
       }
 
+      // Start the session before enabling notifications so early replies
+      // (such as SORT_RESUMED on reconnect) are never overwritten.
+      _session.start();
       _notifySub = tx.onValueReceived.listen(_session.addBytes);
       device.cancelWhenDisconnected(_notifySub!);
       await tx.setNotifyValue(true);
@@ -367,7 +379,6 @@ class BleCommunicationService extends ScanningCommunicationService {
           _handleDisconnected(_userDisconnect ? null : reason);
         }
       });
-      _session.start();
       log.info('Connected to $_deviceName · MTU ${device.mtuNow}.');
     } catch (e) {
       if (_disposed) return;

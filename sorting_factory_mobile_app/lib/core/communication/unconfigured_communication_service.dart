@@ -19,6 +19,12 @@ class UnconfiguredCommunicationService extends RobotCommunicationService {
   RobotActivity get activity => RobotActivity.offline;
 
   @override
+  RobotMode get robotMode => RobotMode.unknown;
+
+  @override
+  bool get modeChangePending => false;
+
+  @override
   ConnectedDeviceInfo? get connectedDevice => null;
 
   @override

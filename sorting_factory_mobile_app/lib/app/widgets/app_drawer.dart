@@ -50,9 +50,26 @@ class AppDrawer extends StatelessWidget {
         ordered.add(destination);
         children.add(
           NavigationDrawerDestination(
-            icon: Icon(destination.icon),
-            selectedIcon: Icon(destination.selectedIcon ?? destination.icon),
-            label: Text(destination.title),
+            // Sub-modes (e.g. Manual Sorting) are indented under their parent.
+            icon: _indent(destination, Icon(destination.icon)),
+            selectedIcon: _indent(
+              destination,
+              Icon(destination.selectedIcon ?? destination.icon),
+            ),
+            label: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth:
+                    destination.parent == null ||
+                        destination.parent == AppPageId.home
+                    ? 216
+                    : 200,
+              ),
+              child: Text(
+                destination.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
           ),
         );
       }
@@ -66,6 +83,11 @@ class AppDrawer extends StatelessWidget {
       children: children,
     );
   }
+
+  static Widget _indent(AppDestination destination, Widget icon) =>
+      destination.parent == null || destination.parent == AppPageId.home
+      ? icon
+      : Padding(padding: const EdgeInsets.only(left: 16), child: icon);
 }
 
 class _DrawerHeader extends StatelessWidget {

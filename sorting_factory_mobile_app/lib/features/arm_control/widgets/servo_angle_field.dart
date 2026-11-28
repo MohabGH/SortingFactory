@@ -55,14 +55,16 @@ class ServoAngleField extends StatelessWidget {
                   children: [
                     Text(
                       servo.name,
-                      style: theme.textTheme.titleMedium
-                          ?.copyWith(fontWeight: FontWeight.w600),
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Range ${servo.minAngle}° – ${servo.maxAngle}°',
-                      style: theme.textTheme.bodySmall
-                          ?.copyWith(color: scheme.onSurfaceVariant),
+                      'Channel ${servo.id} · range ${servo.minAngle}° – ${servo.maxAngle}°',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
                     ),
                   ],
                 ),

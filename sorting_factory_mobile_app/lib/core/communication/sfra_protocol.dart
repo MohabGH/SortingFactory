@@ -1,40 +1,89 @@
+import '../robot/sort_item.dart';
+import 'connection_status.dart';
 import 'robot_command.dart';
 
 /// Kind of message received from the ESP32.
 enum DeviceResponse {
-  /// `Moving...` – the command was valid and the servos started moving.
+  /// `Moving...` – joint move or HOME accepted, servos moving.
   moving,
 
-  /// `DONE` – every servo reached its target angle.
+  /// `SORTING...` – sorting cycle accepted.
+  sorting,
+
+  /// `DONE` – joint move / HOME finished.
   done,
 
-  /// `ERROR, Try again` – the command was rejected by the parser.
+  /// `SORT_DONE` – sorting cycle finished, arm back HOME.
+  sortDone,
+
+  /// `ERROR, Try again` – invalid command or not valid in the current mode.
   error,
 
-  /// Anything else (future firmware messages, debug output, ...).
+  /// `BUSY` – rejected because the arm is still moving.
+  busy,
+
+  /// `MODE:<name>` – the firmware switched mode.
+  mode,
+
+  /// `EMERGENCY_STOPPED` – arm frozen.
+  emergencyStopped,
+
+  /// `EMERGENCY_CLEARED` – resuming the interrupted motion.
+  emergencyCleared,
+
+  /// `EMERGENCY_TIMEOUT -> Returning HOME` – 60 s elapsed, going HOME.
+  emergencyTimeout,
+
+  /// `LOCKED: Send CLEAR EMERGENCY` – command refused during emergency.
+  locked,
+
+  /// `SORT_RESUMED` (test firmware variants).
+  sortResumed,
+
+  /// Anything else.
   unknown,
 }
 
+/// What a piece of text means to the firmware.
+enum SfraCommandKind {
+  emergencyStop,
+  clearEmergency,
+  exitToStandby,
+  back,
+  enterManual,
+  selectArmControl,
+  selectManualSort,
+  home,
+  sort,
+  angles,
+  invalid;
+
+  bool get isModeChange =>
+      this == exitToStandby ||
+      this == back ||
+      this == enterManual ||
+      this == selectArmControl ||
+      this == selectManualSort;
+}
+
 /// Wire protocol spoken by the `SFRA_ESP` firmware
-/// (`microcontrollers/microcontrollers.ino`).
+/// (`Esp32-code/FinalManualModeP2.ino`).
 ///
-/// Transport: BLE, Nordic-UART-style service.
-///  * The app **writes** UTF-8/ASCII text to the RX characteristic.
-///  * The ESP32 **notifies** text lines terminated by `\r\n` on the TX
-///    characteristic.
+/// Transport: BLE, Nordic-UART-style service. The app **writes** ASCII text
+/// to the RX characteristic; the ESP32 **notifies** `\r\n`-terminated lines
+/// on the TX characteristic. Commands are case-insensitive.
 ///
-/// Command grammar (one command per write, whitespace around tokens is
-/// ignored, a single trailing comma is tolerated):
+/// The firmware enforces a menu hierarchy (see [RobotMode]):
+///  * `M` / `MANUAL` (from STANDBY) → MANUAL_MENU
+///  * `1` / `ARM` (from MANUAL_MENU) → ARM_CONTROL: accepts `servo:angle,…`
+///    and `H` / `HOME`
+///  * `2` / `SORT` (from MANUAL_MENU) → MANUAL_SORT: accepts the sort
+///    letters of [SortItem] and `H` / `HOME`
+///  * `BACK` goes up one level, `0` / `EXIT` returns to STANDBY.
+///  * `E` / `STOP` (any time) freezes the arm; `CLEAR EMERGENCY` / `CLEAR`
+///    resumes. After 60 s without CLEAR the arm returns HOME by itself.
 ///
-/// ```text
-/// command := pair ("," pair)*
-/// pair    := servo ":" angle        servo 0–5, angle 0–180 (digits only)
-/// ```
-///
-/// A command is applied atomically: if any pair is invalid nothing moves and
-/// the ESP32 answers `ERROR, Try again`. Servos not mentioned keep their
-/// current target. While the arm is moving, newly received commands are not
-/// queued: only the most recent one is executed after `DONE`.
+/// Commands arriving while the arm moves are rejected with `BUSY`.
 abstract final class SfraProtocol {
   /// Advertised BLE name ("Sorting Factory Robotic Arm ESP32-S").
   static const String deviceName = 'SFRA_ESP';
@@ -54,14 +103,40 @@ abstract final class SfraProtocol {
   static const int minAngle = 0;
   static const int maxAngle = 180;
 
-  /// Time the firmware waits between two 1° steps (`SERVO_STEP_INTERVAL`).
-  static const Duration servoStepInterval = Duration(milliseconds: 15);
+  /// `HOME_ANGLES` indexed by servo channel.
+  static const List<int> homeAngles = [90, 75, 110, 90, 90, 30];
 
+  /// Time between two 1° steps (`SERVO_STEP_INTERVAL`).
+  static const Duration servoStepInterval = Duration(milliseconds: 50);
+
+  /// Firmware waits this long in emergency before returning HOME.
+  static const Duration emergencyTimeout = Duration(seconds: 60);
+
+  // Commands --------------------------------------------------------------
+  static const String cmdEmergencyStop = 'E';
+  static const String cmdClearEmergency = 'CLEAR EMERGENCY';
+  static const String cmdExit = '0';
+  static const String cmdBack = 'BACK';
+  static const String cmdManual = 'M';
+  static const String cmdArmControl = '1';
+  static const String cmdManualSort = '2';
+  static const String cmdHome = 'H';
+
+  // Replies ---------------------------------------------------------------
   static const String responseMoving = 'Moving...';
+  static const String responseSorting = 'SORTING...';
   static const String responseDone = 'DONE';
+  static const String responseSortDone = 'SORT_DONE';
   static const String responseError = 'ERROR, Try again';
+  static const String responseBusy = 'BUSY';
+  static const String responseEmergencyStopped = 'EMERGENCY_STOPPED';
+  static const String responseEmergencyCleared = 'EMERGENCY_CLEARED';
+  static const String responseEmergencyTimeout =
+      'EMERGENCY_TIMEOUT -> Returning HOME';
+  static const String responseLocked = 'LOCKED: Send CLEAR EMERGENCY';
+  static const String modePrefix = 'MODE:';
 
-  static const String formatHint = 'servo:angle[,servo:angle…]';
+  static const String anglesFormat = 'servo:angle[,servo:angle…]';
   static const String example = '0:90,1:45';
 
   /// Encodes [command] into the text expected by the firmware.
@@ -71,14 +146,109 @@ abstract final class SfraProtocol {
       (angles.entries.toList()..sort((a, b) => a.key.compareTo(b.key)))
           .map((e) => '${e.key}:${e.value}')
           .join(','),
+    HomeCommand() => cmdHome,
+    SortCommand(:final item) => item.code,
+    EmergencyStopCommand() => cmdEmergencyStop,
+    ClearEmergencyCommand() => cmdClearEmergency,
+    ModeCommand(:final code) => code,
     RawTextCommand(:final text) => text.trim(),
   };
 
-  /// Mirrors the firmware's `parseCommand()`.
+  /// Classifies [raw] the way the firmware's `onWrite()` and
+  /// `processIncomingCommand()` would.
+  static SfraCommandKind classify(String raw) {
+    final cmd = raw.trim().toUpperCase();
+    switch (cmd) {
+      case 'E' || 'STOP':
+        return SfraCommandKind.emergencyStop;
+      case 'CLEAR EMERGENCY' || 'CLEAR':
+        return SfraCommandKind.clearEmergency;
+      case '0' || 'EXIT':
+        return SfraCommandKind.exitToStandby;
+      case 'BACK':
+        return SfraCommandKind.back;
+      case 'M' || 'MANUAL':
+        return SfraCommandKind.enterManual;
+      case '1' || 'ARM':
+        return SfraCommandKind.selectArmControl;
+      case '2' || 'SORT':
+        return SfraCommandKind.selectManualSort;
+      case 'H' || 'HOME':
+        return SfraCommandKind.home;
+    }
+    if (SortItem.fromCode(cmd) != null) return SfraCommandKind.sort;
+    if (validateAngles(cmd) == null) return SfraCommandKind.angles;
+    return SfraCommandKind.invalid;
+  }
+
+  /// Human readable explanation of [raw] for the command window, and whether
+  /// the firmware recognises it at all.
+  static ({bool valid, String text}) describe(String raw) {
+    final kind = classify(raw);
+    final text = switch (kind) {
+      SfraCommandKind.emergencyStop => 'Emergency stop (any mode)',
+      SfraCommandKind.clearEmergency => 'Clear emergency and resume',
+      SfraCommandKind.exitToStandby => 'Exit to STANDBY (any mode)',
+      SfraCommandKind.back => 'Go back one menu level',
+      SfraCommandKind.enterManual => 'Enter manual mode (from STANDBY)',
+      SfraCommandKind.selectArmControl =>
+        'Robotic arm control (from manual mode)',
+      SfraCommandKind.selectManualSort => 'Manual sorting (from manual mode)',
+      SfraCommandKind.home => 'Return HOME (arm control / sorting)',
+      SfraCommandKind.sort => () {
+        final item = SortItem.fromCode(raw)!;
+        return 'Sort ${item.label} into bin ${item.bin} (manual sorting)';
+      }(),
+      SfraCommandKind.angles => 'Move servos (robotic arm control)',
+      SfraCommandKind.invalid =>
+        'Not recognised: ${validateAngles(raw) ?? 'unknown command'}',
+    };
+    return (valid: kind != SfraCommandKind.invalid, text: text);
+  }
+
+  /// Mode the firmware must be in to accept a command of [kind], or `null`
+  /// when it is accepted in several modes / any mode.
+  static RobotMode? requiredMode(SfraCommandKind kind) => switch (kind) {
+    SfraCommandKind.enterManual => RobotMode.standby,
+    SfraCommandKind.selectArmControl ||
+    SfraCommandKind.selectManualSort => RobotMode.manualMenu,
+    SfraCommandKind.angles => RobotMode.armControl,
+    SfraCommandKind.sort => RobotMode.manualSort,
+    _ => null,
+  };
+
+  /// Next command to send to move the firmware from [current] towards
+  /// [target], or `null` if already there.
+  static String? nextModeCommand(RobotMode current, RobotMode target) {
+    if (current == target || target == RobotMode.unknown) return null;
+    return switch (target) {
+      RobotMode.standby => cmdExit,
+      RobotMode.manualMenu => switch (current) {
+        RobotMode.standby => cmdManual,
+        RobotMode.armControl || RobotMode.manualSort => cmdBack,
+        _ => cmdExit,
+      },
+      RobotMode.armControl => switch (current) {
+        RobotMode.manualMenu => cmdArmControl,
+        RobotMode.standby => cmdManual,
+        RobotMode.manualSort => cmdBack,
+        _ => cmdExit,
+      },
+      RobotMode.manualSort => switch (current) {
+        RobotMode.manualMenu => cmdManualSort,
+        RobotMode.standby => cmdManual,
+        RobotMode.armControl => cmdBack,
+        _ => cmdExit,
+      },
+      RobotMode.unknown => null,
+    };
+  }
+
+  /// Mirrors the firmware's `parseCommand()` for `servo:angle` lists.
   ///
-  /// Returns `null` when the ESP32 would accept [raw], otherwise a short
-  /// explanation of why it would answer `ERROR, Try again`.
-  static String? validate(String raw) {
+  /// Returns `null` when the ESP32 would accept [raw] in ARM_CONTROL mode,
+  /// otherwise a short explanation of why it would answer `ERROR, Try again`.
+  static String? validateAngles(String raw) {
     final cmd = raw.trim();
     if (cmd.isEmpty) return 'Empty command';
 
@@ -123,10 +293,39 @@ abstract final class SfraProtocol {
   /// Classifies one line received from the ESP32 (line endings stripped).
   static DeviceResponse parseResponse(String line) {
     final text = line.trim();
-    if (text == responseDone) return DeviceResponse.done;
-    if (text.startsWith('Moving')) return DeviceResponse.moving;
-    if (text.startsWith('ERROR')) return DeviceResponse.error;
+    final upper = text.toUpperCase();
+    if (upper == responseDone) return DeviceResponse.done;
+    if (upper == responseSortDone) return DeviceResponse.sortDone;
+    if (upper == responseBusy) return DeviceResponse.busy;
+    if (upper.startsWith('SORTING')) return DeviceResponse.sorting;
+    if (upper.startsWith('MOVING')) return DeviceResponse.moving;
+    if (upper.startsWith('ERROR')) return DeviceResponse.error;
+    if (upper.startsWith(modePrefix)) return DeviceResponse.mode;
+    if (upper.startsWith(responseEmergencyStopped)) {
+      return DeviceResponse.emergencyStopped;
+    }
+    if (upper.startsWith(responseEmergencyCleared)) {
+      return DeviceResponse.emergencyCleared;
+    }
+    if (upper.startsWith('EMERGENCY_TIMEOUT')) {
+      return DeviceResponse.emergencyTimeout;
+    }
+    if (upper.startsWith('LOCKED')) return DeviceResponse.locked;
+    if (upper.startsWith('SORT_RESUMED')) return DeviceResponse.sortResumed;
     return DeviceResponse.unknown;
+  }
+
+  /// Parses a `MODE:<name>` reply.
+  static RobotMode? parseMode(String line) {
+    final text = line.trim().toUpperCase();
+    if (!text.startsWith(modePrefix)) return null;
+    return switch (text.substring(modePrefix.length).trim()) {
+      'STANDBY' => RobotMode.standby,
+      'MANUAL_MENU' => RobotMode.manualMenu,
+      'ARM_CONTROL' => RobotMode.armControl,
+      'MANUAL_SORT' => RobotMode.manualSort,
+      _ => RobotMode.unknown,
+    };
   }
 
   static bool _isDigits(String s) {

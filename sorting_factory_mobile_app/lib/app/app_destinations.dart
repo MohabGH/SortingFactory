@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 
+import '../core/communication/connection_status.dart';
 import '../core/navigation/app_destination.dart';
 import '../core/navigation/app_page_id.dart';
+import '../features/arm_control/arm_control_page.dart';
+import '../features/automatic_mode/automatic_mode_page.dart';
 import '../features/home/home_page.dart';
-import '../features/manual_control/manual_control_page.dart';
+import '../features/manual_mode/manual_mode_page.dart';
+import '../features/manual_sorting/manual_sorting_page.dart';
 import '../features/settings/settings_page.dart';
 
 /// Central registry of every page reachable from the drawer / home page.
@@ -25,14 +29,49 @@ abstract final class AppDestinations {
       builder: (_) => HomePage(shortcuts: homeShortcuts),
     ),
     AppDestination(
-      id: AppPageId.manualControl,
-      title: 'Manual Control',
+      id: AppPageId.manualMode,
+      title: 'Manual Mode',
+      description: 'Drive the joints yourself or sort objects into bins.',
+      icon: Icons.back_hand_outlined,
+      selectedIcon: Icons.back_hand_rounded,
+      group: DestinationGroup.controlModes,
+      showOnHome: true,
+      parent: AppPageId.home,
+      robotMode: RobotMode.manualMenu,
+      builder: (_) => const ManualModePage(),
+    ),
+    AppDestination(
+      id: AppPageId.armControl,
+      title: 'Robotic Arm Control',
       description: 'Type an exact angle for each servo and send it.',
       icon: Icons.tune_outlined,
       selectedIcon: Icons.tune_rounded,
       group: DestinationGroup.controlModes,
+      parent: AppPageId.manualMode,
+      robotMode: RobotMode.armControl,
+      builder: (_) => const ArmControlPage(),
+    ),
+    AppDestination(
+      id: AppPageId.manualSorting,
+      title: 'Manual Sorting',
+      description: 'Pick a color, shape or material to sort into its bin.',
+      icon: Icons.grid_view_outlined,
+      selectedIcon: Icons.grid_view_rounded,
+      group: DestinationGroup.controlModes,
+      parent: AppPageId.manualMode,
+      robotMode: RobotMode.manualSort,
+      builder: (_) => const ManualSortingPage(),
+    ),
+    AppDestination(
+      id: AppPageId.automaticMode,
+      title: 'Automatic Mode',
+      description: 'AI-powered sorting (coming soon).',
+      icon: Icons.auto_awesome_outlined,
+      selectedIcon: Icons.auto_awesome_rounded,
+      group: DestinationGroup.controlModes,
       showOnHome: true,
-      builder: (_) => const ManualControlPage(),
+      parent: AppPageId.home,
+      builder: (_) => const AutomaticModePage(),
     ),
     AppDestination(
       id: AppPageId.settings,
@@ -50,11 +89,15 @@ abstract final class AppDestinations {
   static List<AppDestination> get homeShortcuts =>
       all.where((d) => d.showOnHome).toList(growable: false);
 
+  /// Sub-pages of [parent], in registration order.
+  static List<AppDestination> childrenOf(AppPageId parent) =>
+      all.where((d) => d.parent == parent).toList(growable: false);
+
   static AppDestination byId(AppPageId id) => all.firstWhere(
-        (d) => d.id == id,
-        orElse: () => throw StateError(
-          'No AppDestination registered for $id. '
-          'Add one to AppDestinations.all.',
-        ),
-      );
+    (d) => d.id == id,
+    orElse: () => throw StateError(
+      'No AppDestination registered for $id. '
+      'Add one to AppDestinations.all.',
+    ),
+  );
 }

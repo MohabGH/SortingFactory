@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../../core/navigation/app_destination.dart';
 import '../../core/navigation/navigation_scope.dart';
+import '../../shared/widgets/feature_card.dart';
 import '../../shared/widgets/page_body.dart';
 import '../../shared/widgets/responsive_grid.dart';
 import '../../shared/widgets/section_header.dart';
-import 'widgets/feature_card.dart';
 import 'widgets/home_hero_card.dart';
 
 /// Landing page with shortcut cards to every registered feature.
@@ -17,8 +17,9 @@ class HomePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final groups = DestinationGroup.values
-        .where((group) => shortcuts.any((d) => d.group == group));
+    final groups = DestinationGroup.values.where(
+      (group) => shortcuts.any((d) => d.group == group),
+    );
 
     return PageBody(
       child: ListView(
@@ -29,8 +30,9 @@ class HomePage extends StatelessWidget {
             SectionHeader(group.label),
             ResponsiveGrid(
               children: [
-                for (final destination
-                    in shortcuts.where((d) => d.group == group))
+                for (final destination in shortcuts.where(
+                  (d) => d.group == group,
+                ))
                   FeatureCard(
                     icon: destination.selectedIcon ?? destination.icon,
                     title: destination.title,

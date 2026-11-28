@@ -4,6 +4,9 @@
 /// `lib/app/app_destinations.dart`.
 enum AppPageId {
   home,
-  manualControl,
+  manualMode,
+  armControl,
+  manualSorting,
+  automaticMode,
   settings,
 }

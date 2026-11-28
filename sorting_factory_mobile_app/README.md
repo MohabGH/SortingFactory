@@ -1,59 +1,48 @@
 # Robot Arm Controller (Flutter)
 
-Mobile app for controlling a robotic arm from a microcontroller.
+Mobile app for controlling the `SFRA_ESP` robotic arm (`Esp32-code/FinalManualModeP2.ino`) over Bluetooth Low Energy.
 
 ## Project structure
 
 ```
 lib/
-├── main.dart                     # Entry point
+├── main.dart                     # Entry point (wires BleCommunicationService)
 ├── app/                          # App-level wiring
-│   ├── app.dart                  # RobotArmApp: theme + scopes (navigation, communication)
-│   ├── app_shell.dart            # Single Scaffold whose body is swapped (no Navigator routes)
+│   ├── app.dart                  # RobotArmApp: theme + scopes (navigation, communication, mode sync)
+│   ├── app_shell.dart            # Single Scaffold with body switcher + global CommandDock
 │   ├── app_destinations.dart     # Registry of every page (drawer + home cards read from here)
 │   ├── theme/app_theme.dart
-│   └── widgets/app_drawer.dart   # Hamburger menu
+│   └── widgets/
+│       ├── app_drawer.dart       # Hamburger menu
+│       └── command_dock.dart     # Drop-up command window & emergency STOP/RESUME bar
 ├── core/                         # Feature-agnostic building blocks
 │   ├── constants/                # App name, version, ...
 │   ├── navigation/               # AppPageId, AppDestination, NavigationController/Scope
-│   ├── communication/            # RobotCommand, RobotCommunicationService (+ no-op placeholder)
-│   └── robot/                    # ServoConfig, RobotArmConfig (servo list & limits)
+│   ├── communication/            # BLE service, SfraProtocol, SfraSession, RobotModeSynchronizer, log
+│   └── robot/                    # ServoConfig, RobotArmConfig, SortItem
 ├── features/                     # One folder per feature / control mode
 │   ├── home/
-│   ├── manual_control/
-│   └── settings/
-└── shared/widgets/               # Reusable UI pieces used by several features
+│   ├── manual_mode/              # Hub linking to Robotic Arm Control and Manual Sorting
+│   ├── arm_control/              # Direct servo angle control + HOME
+│   ├── manual_sorting/           # 3×3 sorting grid (Color / Shape / Material)
+│   ├── automatic_mode/           # Placeholder for future AI sorting
+│   └── settings/                 # BLE connection, scanner, robot config, protocol reference
+└── shared/                       # Reusable UI pieces & command-sending helper
 ```
 
-## Navigation
+## Navigation & Firmware Mode Sync
 
 There is only one page (`AppShell`). Selecting an item in the drawer or a
-card on the home page calls `NavigationController.goTo(...)`, which swaps the
-shell body. Selecting the page that is already visible only closes the drawer.
-The Android back button returns to Home (or closes the drawer if open).
+card on Home/Manual Mode calls `NavigationController.goTo(...)`, which swaps
+the shell body. The drop-up `CommandDock` stays pinned at the bottom of every
+screen.
 
-## Adding a new feature (e.g. a joystick control mode)
-
-1. Create `lib/features/joystick_control/joystick_control_page.dart`
-   (return the page body only; no `Scaffold`/`AppBar` — the shell provides them).
-2. Add `joystickControl` to `AppPageId` in `lib/core/navigation/app_page_id.dart`.
-3. Register an `AppDestination` in `lib/app/app_destinations.dart`
-   (use `group: DestinationGroup.controlModes, showOnHome: true`).
-
-The drawer, home page and app bar title update automatically.
-
-## Plugging in the communication protocol
-
-Features only build protocol-agnostic `RobotCommand` objects and call
-`CommunicationScope.read(context).send(command)`. Today the active service is
-`UnconfiguredCommunicationService`, which does nothing. When the protocol is
-chosen:
-
-1. Implement `RobotCommunicationService` (e.g. `BluetoothCommunicationService`)
-   in `lib/core/communication/`, encoding each `RobotCommand` into bytes.
-2. Pass it to `RobotArmApp(communicationService: ...)` in `main.dart`.
+`RobotModeSynchronizer` watches page changes and sends mode-switch commands
+(`M`, `1`, `2`, `BACK`) when entering `Manual Mode`, `Robotic Arm Control`, or
+`Manual Sorting`. Pages without a firmware mode (`Home`, `Automatic Mode`,
+`Settings`) send nothing.
 
 ## Adjusting the arm
 
-Edit `lib/core/robot/robot_arm_config.dart` to change the number of servos,
-their names, or angle limits.
+Edit `lib/core/robot/robot_arm_config.dart` to change servo display order,
+names, channels, or angle limits.

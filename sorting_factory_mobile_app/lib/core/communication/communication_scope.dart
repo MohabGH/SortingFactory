@@ -13,8 +13,8 @@ class CommunicationScope extends InheritedNotifier<RobotCommunicationService> {
   /// Returns the service and rebuilds [context] when its state changes
   /// (e.g. connection status). Use inside `build` methods.
   static RobotCommunicationService of(BuildContext context) {
-    final scope =
-        context.dependOnInheritedWidgetOfExactType<CommunicationScope>();
+    final scope = context
+        .dependOnInheritedWidgetOfExactType<CommunicationScope>();
     assert(scope != null, 'No CommunicationScope found in the widget tree.');
     return scope!.notifier!;
   }

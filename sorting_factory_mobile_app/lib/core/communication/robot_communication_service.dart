@@ -33,6 +33,16 @@ abstract class RobotCommunicationService extends ChangeNotifier {
   /// What the robot is doing, inferred from its replies.
   RobotActivity get activity;
 
+  /// Current mode of the firmware's menu, inferred from `MODE:` replies.
+  RobotMode get robotMode;
+
+  /// A mode command is waiting for its `MODE:` reply.
+  bool get modeChangePending;
+
+  /// Remaining seconds before the ESP32's 60 s emergency timeout sends the
+  /// arm HOME, or `null` when not in emergency stop.
+  int? get emergencySecondsRemaining => null;
+
   /// The device currently linked, or `null` when not connected.
   ConnectedDeviceInfo? get connectedDevice;
 

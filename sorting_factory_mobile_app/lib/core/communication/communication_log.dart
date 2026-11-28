@@ -41,7 +41,7 @@ class CommunicationLogEntry {
 
 /// Bounded, observable history of everything exchanged with the robot.
 ///
-/// Displayed by the command window of the manual control page.
+/// Displayed by the global command window dock.
 class CommunicationLog extends ChangeNotifier {
   CommunicationLog({this.capacity = 500, DateTime Function()? clock})
     : _clock = clock ?? DateTime.now;
@@ -55,6 +55,11 @@ class CommunicationLog extends ChangeNotifier {
   List<CommunicationLogEntry> get entries => UnmodifiableListView(_entries);
 
   bool get isEmpty => _entries.isEmpty;
+
+  /// Number of entries ever added (keeps growing when old ones are dropped
+  /// or the log is cleared). Useful to count unread messages.
+  int get totalCount => _totalCount;
+  int _totalCount = 0;
 
   void sent(String text) => _add(LogDirection.sent, text);
 
@@ -83,6 +88,7 @@ class CommunicationLog extends ChangeNotifier {
         response: response,
       ),
     );
+    _totalCount++;
     if (_entries.length > capacity) {
       _entries.removeRange(0, _entries.length - capacity);
     }

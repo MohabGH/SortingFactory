@@ -28,10 +28,10 @@ enum ConnectionStatus {
 
 /// What the robot is doing, as inferred from the messages it sends back.
 ///
-/// The ESP32 firmware runs a small state machine:
-/// `IDLE → PARSE_CMD → MOVING → FEEDBACK → IDLE`. It answers every command
-/// with `Moving...` (valid) or `ERROR, Try again` (invalid) and sends `DONE`
-/// once every servo has reached its target.
+/// The `FinalManualModeP2` firmware acknowledges motions with `Moving...` or
+/// `SORTING...`, finishes them with `DONE` / `SORT_DONE`, rejects commands
+/// with `ERROR, Try again` (invalid / wrong mode) or `BUSY` (still moving)
+/// and freezes on `E`/`STOP` (`EMERGENCY_STOPPED`).
 enum RobotActivity {
   /// Not connected, nothing can be said about the robot.
   offline('Offline'),
@@ -42,14 +42,46 @@ enum RobotActivity {
   /// A command was sent; no acknowledgement received yet.
   awaitingResponse('Waiting…'),
 
-  /// The ESP32 acknowledged the command and the servos are moving.
-  moving('Moving…');
+  /// A joint move or a return to HOME is in progress.
+  moving('Moving…'),
+
+  /// A 5-step sorting cycle (grab, lift, bin, release, home) is running.
+  sorting('Sorting…'),
+
+  /// Emergency stop: the arm is frozen until `CLEAR EMERGENCY` is sent or
+  /// the firmware's 60 s timeout sends it back HOME.
+  emergency('Emergency stop');
 
   const RobotActivity(this.label);
 
   final String label;
 
-  bool get isBusy => this == awaitingResponse || this == moving;
+  /// The robot will not accept a new command right now.
+  bool get isBusy =>
+      this == awaitingResponse || this == moving || this == sorting;
+
+  /// The servos are moving.
+  bool get isMotion => this == moving || this == sorting;
+}
+
+/// Operating mode of the firmware's menu state machine (`SystemMode`).
+///
+/// ```text
+/// STANDBY ──M──▶ MANUAL_MENU ──1──▶ ARM_CONTROL
+///    ▲               │  ▲    └──2──▶ MANUAL_SORT
+///    └─────0/EXIT────┘  └───BACK─────┘
+/// ```
+enum RobotMode {
+  /// Not known (not connected, or a mode command failed).
+  unknown('Unknown'),
+  standby('Standby'),
+  manualMenu('Manual mode'),
+  armControl('Robotic arm control'),
+  manualSort('Manual sorting');
+
+  const RobotMode(this.label);
+
+  final String label;
 }
 
 /// Information about the device the app is currently linked to.

@@ -111,6 +111,10 @@ class _ConnectionCard extends StatelessWidget {
                   device.id,
                   if (device.mtu != null) 'MTU ${device.mtu}',
                   'Robot: ${service.activity.label}',
+                  if (service.emergencySecondsRemaining case final sec?)
+                    'Auto-HOME in ${sec}s',
+                  if (service.robotMode != RobotMode.unknown)
+                    'Mode: ${service.robotMode.label}',
                 ].join(' · '),
               ),
             ),
@@ -282,17 +286,39 @@ class _ProtocolCard extends StatelessWidget {
           row('RX (app → ESP32, write)', SfraProtocol.rxCharacteristicUuid),
           row('TX (ESP32 → app, notify)', SfraProtocol.txCharacteristicUuid),
           row(
-            'Command format',
-            '${SfraProtocol.formatHint}\n'
-                'servo 0–${SfraProtocol.servoCount - 1}, '
-                'angle ${SfraProtocol.minAngle}–${SfraProtocol.maxAngle}\n'
+            'Modes',
+            'M / MANUAL → Manual menu\n'
+                '1 / ARM → Robotic arm control\n'
+                '2 / SORT → Manual sorting\n'
+                'BACK (up one level) · 0 / EXIT (Standby)',
+          ),
+          row(
+            'Arm control commands',
+            '${SfraProtocol.anglesFormat} '
+                '(servo 0–${SfraProtocol.servoCount - 1}, '
+                'angle ${SfraProtocol.minAngle}–${SfraProtocol.maxAngle})\n'
+                'H / HOME → Return to HOME posture\n'
                 'e.g. ${SfraProtocol.example}',
           ),
           row(
+            'Manual sorting commands',
+            'Bin 1: R (Red), S (Square), P (Paper)\n'
+                'Bin 2: B (Blue), T (Triangle), L (Plastic)\n'
+                'Bin 3: G (Green), C (Circle), Z (Glass)\n'
+                'H / HOME → Return to HOME posture',
+          ),
+          row(
+            'Emergency',
+            'E / STOP → Freeze immediately (60 s auto-HOME)\n'
+                'CLEAR EMERGENCY / CLEAR → Resume',
+          ),
+          row(
             'Replies',
-            '"${SfraProtocol.responseMoving}" command accepted\n'
-                '"${SfraProtocol.responseDone}" all servos reached target\n'
-                '"${SfraProtocol.responseError}" invalid command',
+            '"${SfraProtocol.responseMoving}" / "${SfraProtocol.responseSorting}" accepted\n'
+                '"${SfraProtocol.responseDone}" / "${SfraProtocol.responseSortDone}" complete\n'
+                '"MODE:<name>" mode switched · "${SfraProtocol.responseBusy}" still moving\n'
+                '"${SfraProtocol.responseError}" invalid or wrong mode\n'
+                '"${SfraProtocol.responseEmergencyStopped}" / "${SfraProtocol.responseEmergencyCleared}"',
           ),
           const SizedBox(height: 8),
         ],

@@ -20,8 +20,10 @@ class ResponsiveGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final columns =
-            (constraints.maxWidth / minItemWidth).floor().clamp(1, maxColumns);
+        final columns = (constraints.maxWidth / minItemWidth).floor().clamp(
+          1,
+          maxColumns,
+        );
         final itemWidth =
             (constraints.maxWidth - spacing * (columns - 1)) / columns;
         return Wrap(
