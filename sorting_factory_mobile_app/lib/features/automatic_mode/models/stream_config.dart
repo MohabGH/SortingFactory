@@ -1,0 +1,109 @@
+import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart';
+
+/// Resolution and JPEG compression preset for live browser & AI streaming.
+enum StreamQualityPreset {
+  low('Low (240p)', ResolutionPreset.low, 62),
+  medium('Medium (480p)', ResolutionPreset.medium, 72),
+  high('High (720p)', ResolutionPreset.high, 80);
+
+  const StreamQualityPreset(this.label, this.resolution, this.jpegQuality);
+
+  final String label;
+  final ResolutionPreset resolution;
+  final int jpegQuality;
+}
+
+/// Lifecycle state of the phone-hosted Wi-Fi HTTP camera stream server.
+enum StreamServerState {
+  stopped('Server stopped'),
+  starting('Starting server…'),
+  running('Live on Wi-Fi'),
+  error('Server error');
+
+  const StreamServerState(this.label);
+
+  final String label;
+
+  bool get isActive => this == starting || this == running;
+}
+
+/// Configuration for the local HTTP browser & MJPEG stream server hosted on the
+/// mobile device.
+@immutable
+class StreamServerConfig {
+  const StreamServerConfig({
+    this.port = defaultPort,
+    this.quality = StreamQualityPreset.medium,
+    this.maxFps = defaultMaxFps,
+  });
+
+  static const int defaultPort = 8080;
+  static const int defaultMaxFps = 30;
+  static const List<int> supportedFpsOptions = [10, 15, 24, 30, 60];
+
+  final int port;
+  final StreamQualityPreset quality;
+  final int maxFps;
+
+  /// Minimum interval between two encoded frames when viewers are connected.
+  Duration get minFrameInterval =>
+      Duration(microseconds: (1000000 / maxFps.clamp(1, 60)).round());
+
+  /// Browser viewer page URL (`http://<host>:<port>`).
+  static String buildBrowserUrl(String host, int port) =>
+      Uri(scheme: 'http', host: host, port: port).toString();
+
+  /// Raw multipart MJPEG stream URL (`http://<host>:<port>/stream`) for
+  /// `<img src>` and OpenCV `cv2.VideoCapture(url)`.
+  static String buildMjpegUrl(String host, int port) =>
+      Uri(scheme: 'http', host: host, port: port, path: '/stream').toString();
+
+  /// Single-frame JPEG snapshot URL (`http://<host>:<port>/snapshot.jpg`).
+  static String buildSnapshotUrl(String host, int port) => Uri(
+    scheme: 'http',
+    host: host,
+    port: port,
+    path: '/snapshot.jpg',
+  ).toString();
+
+  /// Validates a TCP port number entered in the UI (`1024–65535`).
+  static String? validatePort(String? raw) {
+    final value = raw?.trim() ?? '';
+    if (value.isEmpty) return 'Required';
+    final port = int.tryParse(value);
+    if (port == null || port < 1024 || port > 65535) {
+      return '1024–65535';
+    }
+    return null;
+  }
+}
+
+/// Live telemetry counters for the HTTP camera stream server.
+@immutable
+class StreamStats {
+  const StreamStats({
+    this.activeViewers = 0,
+    this.framesSent = 0,
+    this.framesDropped = 0,
+    this.bytesSent = 0,
+    this.lastFrameBytes = 0,
+    this.currentFps = 0,
+    this.kilobytesPerSecond = 0,
+    this.frameWidth = 0,
+    this.frameHeight = 0,
+  });
+
+  final int activeViewers;
+  final int framesSent;
+  final int framesDropped;
+  final int bytesSent;
+  final int lastFrameBytes;
+  final double currentFps;
+  final double kilobytesPerSecond;
+  final int frameWidth;
+  final int frameHeight;
+
+  String get resolutionLabel =>
+      frameWidth > 0 && frameHeight > 0 ? '$frameWidth×$frameHeight' : '—';
+}

@@ -21,22 +21,25 @@ import 'sfra_session.dart';
 /// * Every exchanged line is recorded in [log]; replies drive [activity].
 class BleCommunicationService extends ScanningCommunicationService {
   BleCommunicationService({
+    CommunicationLog? log,
     this.scanTimeout = const Duration(seconds: 8),
     this.connectTimeout = const Duration(seconds: 15),
-  }) {
+  }) : log = log ?? CommunicationLog(),
+       _ownsLog = log == null {
     _session.addListener(notifyListeners);
     _init();
   }
 
   final Duration scanTimeout;
   final Duration connectTimeout;
+  final bool _ownsLog;
 
   static final Guid _serviceGuid = Guid(SfraProtocol.serviceUuid);
   static final Guid _rxGuid = Guid(SfraProtocol.rxCharacteristicUuid);
   static final Guid _txGuid = Guid(SfraProtocol.txCharacteristicUuid);
 
   @override
-  final CommunicationLog log = CommunicationLog();
+  final CommunicationLog log;
   late final SfraSession _session = SfraSession(log: log);
 
   bool _supported = true;
@@ -502,6 +505,7 @@ class BleCommunicationService extends ScanningCommunicationService {
     _session
       ..removeListener(notifyListeners)
       ..dispose();
+    if (_ownsLog) log.dispose();
     super.dispose();
   }
 }

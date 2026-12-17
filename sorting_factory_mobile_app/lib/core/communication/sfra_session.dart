@@ -18,7 +18,7 @@ class SfraSession extends ChangeNotifier {
   SfraSession({
     required this.log,
     this.ackTimeout = const Duration(seconds: 5),
-    this.motionTimeout = const Duration(seconds: 60),
+    this.motionTimeout = const Duration(seconds: 90),
     this.lineFlushDelay = const Duration(milliseconds: 150),
   });
 

@@ -30,6 +30,15 @@
 	<string>Bluetooth is used to connect to and control the robotic arm (SFRA_ESP).</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
 	<string>Bluetooth is used to connect to and control the robotic arm (SFRA_ESP).</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Camera access is required in Automatic Mode to stream live video over Wi-Fi for AI object classification.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Local Wi-Fi access is used to stream live camera video to the AI classification computer.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

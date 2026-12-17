@@ -85,8 +85,11 @@ enum SfraCommandKind {
 ///
 /// Commands arriving while the arm moves are rejected with `BUSY`.
 abstract final class SfraProtocol {
-  /// Advertised BLE name ("Sorting Factory Robotic Arm ESP32-S").
+  /// Advertised Bluetooth Classic & BLE name ("Sorting Factory Robotic Arm ESP32-S").
   static const String deviceName = 'SFRA_ESP';
+
+  /// Standard Bluetooth Classic Serial Port Profile (RFCOMM SPP) UUID (`main.ino`).
+  static const String sppUuid = '00001101-0000-1000-8000-00805F9B34FB';
 
   static const String serviceUuid = '6E400001-B5A3-F393-E0A9-E50E24DCCA9E';
 

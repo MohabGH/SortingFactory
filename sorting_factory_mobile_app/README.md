@@ -1,12 +1,12 @@
 # Robot Arm Controller (Flutter)
 
-Mobile app for controlling the `SFRA_ESP` robotic arm (`Esp32-code/FinalManualModeP2.ino`) over Bluetooth Low Energy.
+Mobile app for controlling the `SFRA_ESP` robotic arm over **Bluetooth Serial (Classic SPP)** (`Esp32-code/main.ino`) or **Bluetooth Low Energy** (`Esp32-code/FinalManualModeP2.ino`).
 
 ## Project structure
 
 ```
 lib/
-├── main.dart                     # Entry point (wires BleCommunicationService)
+├── main.dart                     # Entry point (wires SwitchableCommunicationService: Serial + BLE)
 ├── app/                          # App-level wiring
 │   ├── app.dart                  # RobotArmApp: theme + scopes (navigation, communication, mode sync)
 │   ├── app_shell.dart            # Single Scaffold with body switcher + global CommandDock
@@ -18,15 +18,15 @@ lib/
 ├── core/                         # Feature-agnostic building blocks
 │   ├── constants/                # App name, version, ...
 │   ├── navigation/               # AppPageId, AppDestination, NavigationController/Scope
-│   ├── communication/            # BLE service, SfraProtocol, SfraSession, RobotModeSynchronizer, log
+│   ├── communication/            # Bluetooth Serial + BLE services, SfraProtocol, SfraSession, log
 │   └── robot/                    # ServoConfig, RobotArmConfig, SortItem
 ├── features/                     # One folder per feature / control mode
 │   ├── home/
 │   ├── manual_mode/              # Hub linking to Robotic Arm Control and Manual Sorting
 │   ├── arm_control/              # Direct servo angle control + HOME
 │   ├── manual_sorting/           # 3×3 sorting grid (Color / Shape / Material)
-│   ├── automatic_mode/           # Placeholder for future AI sorting
-│   └── settings/                 # BLE connection, scanner, robot config, protocol reference
+│   ├── automatic_mode/           # Phone-hosted Wi-Fi HTTP browser & MJPEG camera stream URL
+│   └── settings/                 # Bluetooth Serial / BLE selector, scanner, robot config, protocol
 └── shared/                       # Reusable UI pieces & command-sending helper
 ```
 

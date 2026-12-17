@@ -68,6 +68,7 @@ class DiscoveredDevice {
     required this.name,
     required this.rssi,
     required this.isRobot,
+    this.isPaired = false,
   });
 
   /// Platform identifier (MAC address on Android, UUID on iOS).
@@ -82,6 +83,9 @@ class DiscoveredDevice {
   /// Whether the device looks like the SFRA_ESP firmware (matching name or
   /// advertised service).
   final bool isRobot;
+
+  /// True when the device is already bonded/paired (Bluetooth Classic).
+  final bool isPaired;
 
   String get displayName => name.isEmpty ? 'Unknown device' : name;
 }

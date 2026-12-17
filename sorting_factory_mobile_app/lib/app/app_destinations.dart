@@ -65,7 +65,7 @@ abstract final class AppDestinations {
     AppDestination(
       id: AppPageId.automaticMode,
       title: 'Automatic Mode',
-      description: 'AI-powered sorting (coming soon).',
+      description: 'Stream live camera video over Wi-Fi for AI object classification.',
       icon: Icons.auto_awesome_outlined,
       selectedIcon: Icons.auto_awesome_rounded,
       group: DestinationGroup.controlModes,

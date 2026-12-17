@@ -4,6 +4,7 @@ import '../../core/communication/communication_scope.dart';
 import '../../core/communication/connection_status.dart';
 import '../../core/communication/robot_communication_service.dart';
 import '../../core/communication/sfra_protocol.dart';
+import '../../core/communication/switchable_communication_service.dart';
 import '../../core/constants/app_info.dart';
 import '../../core/robot/robot_arm_config.dart';
 import '../../shared/widgets/connection_status_chip.dart';
@@ -85,10 +86,56 @@ class _ConnectionCard extends StatelessWidget {
     final scanning = service is ScanningCommunicationService
         ? service as ScanningCommunicationService
         : null;
+    final switchable = service is SwitchableCommunicationService
+        ? service as SwitchableCommunicationService
+        : null;
 
     return Card(
       child: Column(
         children: [
+          if (switchable != null) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SegmentedButton<BluetoothTransportKind>(
+                    key: const ValueKey('bt-transport-selector'),
+                    segments: [
+                      for (final kind in switchable.availableTransports)
+                        ButtonSegment<BluetoothTransportKind>(
+                          value: kind,
+                          icon: Icon(
+                            kind == BluetoothTransportKind.classicSerial
+                                ? Icons.settings_ethernet_rounded
+                                : Icons.bluetooth_rounded,
+                          ),
+                          label: Text(
+                            kind.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    selected: {switchable.selectedKind},
+                    onSelectionChanged: switchable.isSwitching || status.isBusy
+                        ? null
+                        : (selection) =>
+                              switchable.selectTransport(selection.first),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    switchable.selectedKind.subtitle,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1, indent: 16, endIndent: 16),
+          ],
           ListTile(
             leading: const Icon(Icons.bluetooth_rounded),
             title: const Text('Communication protocol'),
@@ -198,10 +245,10 @@ class _DeviceScannerState extends State<_DeviceScanner> {
         children: [
           SwitchListTile(
             secondary: const Icon(Icons.filter_alt_outlined),
-            title: const Text('Show all BLE devices'),
+            title: const Text('Show all Bluetooth devices'),
             subtitle: Text(
               _showAll
-                  ? 'Listing every advertising device'
+                  ? 'Listing every nearby or paired device'
                   : 'Only devices named ${SfraProtocol.deviceName}',
             ),
             value: _showAll,
@@ -235,7 +282,13 @@ class _DeviceScannerState extends State<_DeviceScanner> {
                   color: device.isRobot ? scheme.primary : null,
                 ),
                 title: Text(device.displayName),
-                subtitle: Text('${device.id} · ${device.rssi} dBm'),
+                subtitle: Text(
+                  [
+                    device.id,
+                    if (device.isPaired) 'Paired',
+                    '${device.rssi} dBm',
+                  ].join(' · '),
+                ),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => service.connectTo(device),
               ),
@@ -278,11 +331,15 @@ class _ProtocolCard extends StatelessWidget {
         shape: const Border(),
         collapsedShape: const Border(),
         leading: const Icon(Icons.code_rounded),
-        title: const Text('SFRA BLE protocol'),
-        subtitle: const Text('UUIDs and command format'),
+        title: const Text('SFRA Bluetooth protocol'),
+        subtitle: const Text('Serial SPP & BLE UUIDs and command format'),
         children: [
           row('Device name', SfraProtocol.deviceName),
-          row('Service UUID', SfraProtocol.serviceUuid),
+          row('Serial SPP UUID (main.ino)', SfraProtocol.sppUuid),
+          row(
+            'BLE Service UUID (FinalManualModeP2.ino)',
+            SfraProtocol.serviceUuid,
+          ),
           row('RX (app → ESP32, write)', SfraProtocol.rxCharacteristicUuid),
           row('TX (ESP32 → app, notify)', SfraProtocol.txCharacteristicUuid),
           row(

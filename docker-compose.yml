@@ -1,0 +1,64 @@
+services:
+  sonarqube-db:
+    image: postgres:16-alpine
+    container_name: sonarqube_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sonar
+      POSTGRES_PASSWORD: sonar_password
+      POSTGRES_DB: sonar
+    volumes:
+      - sonarqube_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sonar -d sonar"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  sonarqube-plugins:
+    image: alpine:3.21
+    container_name: sonarqube_plugins_init
+    command:
+      - /bin/sh
+      - -c
+      - |
+        mkdir -p /opt/sonarqube/extensions/plugins
+        CXX_PLUGIN="/opt/sonarqube/extensions/plugins/sonar-cxx-plugin-2.3.1.1656.jar"
+        if [ ! -f "$$CXX_PLUGIN" ]; then
+          wget -q -O "$$CXX_PLUGIN" "https://github.com/SonarOpenCommunity/sonar-cxx/releases/download/cxx-2.3.1/sonar-cxx-plugin-2.3.1.1656.jar"
+        fi
+        FLUTTER_PLUGIN="/opt/sonarqube/extensions/plugins/sonar-flutter-plugin-0.6.1.jar"
+        if [ ! -f "$$FLUTTER_PLUGIN" ]; then
+          wget -q -O "$$FLUTTER_PLUGIN" "https://github.com/insideapp-fr/sonar-flutter/releases/download/0.6.1/sonar-flutter-plugin-0.6.1.jar"
+        fi
+        chown -R 1000:0 /opt/sonarqube/extensions
+        chmod -R g+rwX /opt/sonarqube/extensions
+    volumes:
+      - sonarqube_extensions:/opt/sonarqube/extensions
+
+  sonarqube:
+    image: sonarqube:community
+    container_name: sonarqube
+    restart: unless-stopped
+    depends_on:
+      sonarqube-db:
+        condition: service_healthy
+      sonarqube-plugins:
+        condition: service_completed_successfully
+    ports:
+      - "9000:9000"
+    environment:
+      SONAR_JDBC_URL: jdbc:postgresql://sonarqube-db:5432/sonar
+      SONAR_JDBC_USERNAME: sonar
+      SONAR_JDBC_PASSWORD: sonar_password
+      SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"
+    volumes:
+      - sonarqube_data:/opt/sonarqube/data
+      - sonarqube_extensions:/opt/sonarqube/extensions
+      - sonarqube_logs:/opt/sonarqube/logs
+
+volumes:
+  sonarqube_postgres_data:
+  sonarqube_data:
+  sonarqube_extensions:
+  sonarqube_logs:
