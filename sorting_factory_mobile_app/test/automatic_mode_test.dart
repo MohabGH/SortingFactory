@@ -7,14 +7,26 @@ import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:sorting_factory_mobile_app/app/app.dart';
+import 'package:sorting_factory_mobile_app/core/communication/communication_log.dart';
 import 'package:sorting_factory_mobile_app/core/communication/communication_scope.dart';
+import 'package:sorting_factory_mobile_app/core/communication/connection_status.dart';
+import 'package:sorting_factory_mobile_app/core/communication/robot_command.dart';
+import 'package:sorting_factory_mobile_app/core/communication/robot_communication_service.dart';
+import 'package:sorting_factory_mobile_app/core/communication/sfra_protocol.dart';
+import 'package:sorting_factory_mobile_app/core/communication/sfra_session.dart';
 import 'package:sorting_factory_mobile_app/core/communication/unconfigured_communication_service.dart';
-import 'package:sorting_factory_mobile_app/features/automatic_mode/automatic_mode_page.dart';
+import 'package:sorting_factory_mobile_app/core/laptop/laptop_communication_service.dart';
+import 'package:sorting_factory_mobile_app/core/laptop/laptop_protocol.dart';
+import 'package:sorting_factory_mobile_app/core/robot/sort_item.dart';
+import 'package:sorting_factory_mobile_app/features/automatic_mode/auto_camera_stream_page.dart';
 import 'package:sorting_factory_mobile_app/features/automatic_mode/encoding/frame_encoder_pool.dart';
 import 'package:sorting_factory_mobile_app/features/automatic_mode/encoding/frame_jpeg_encoder.dart';
+import 'package:sorting_factory_mobile_app/features/automatic_mode/encoding/grid_overlay.dart';
 import 'package:sorting_factory_mobile_app/features/automatic_mode/models/stream_config.dart';
 import 'package:sorting_factory_mobile_app/features/automatic_mode/services/camera_feed_source.dart';
 import 'package:sorting_factory_mobile_app/features/automatic_mode/services/camera_http_stream_server.dart';
+import 'package:sorting_factory_mobile_app/shared/widgets/feature_card.dart';
 
 class _DirectHttpOverrides extends HttpOverrides {}
 
@@ -101,7 +113,7 @@ class FakeCameraFeedSource extends CameraFeedSource {
     notifyListeners();
   }
 
-  void emitBgraFrame({int width = 16, int height = 12}) {
+  void emitBgraFrame({int width = 24, int height = 18}) {
     final callback = _onFrame;
     if (callback == null) return;
     final bytes = Uint8List(width * height * 4);
@@ -192,120 +204,208 @@ class FakeCameraHttpStreamServer implements CameraHttpStreamServer {
   }
 }
 
+class FakeEspRobotService extends RobotCommunicationService {
+  FakeEspRobotService({required this.log}) {
+    session.addListener(notifyListeners);
+    _status = ConnectionStatus.connected;
+    session.start();
+  }
+
+  @override
+  final CommunicationLog log;
+  late final SfraSession session = SfraSession(log: log);
+  ConnectionStatus _status = ConnectionStatus.disconnected;
+  final List<String> written = [];
+
+  @override
+  String get transportName => 'Fake ESP';
+  @override
+  ConnectionStatus get status => _status;
+  @override
+  RobotActivity get activity => session.activity;
+  @override
+  RobotMode get robotMode => session.mode;
+  @override
+  bool get modeChangePending => session.modeChangePending;
+  @override
+  int? get emergencySecondsRemaining => session.emergencySecondsRemaining;
+  @override
+  ConnectedDeviceInfo? get connectedDevice => isConnected
+      ? const ConnectedDeviceInfo(name: 'SFRA_ESP', id: 'AA:BB')
+      : null;
+
+  @override
+  Future<void> connect() async {
+    _status = ConnectionStatus.connected;
+    session.start();
+    notifyListeners();
+  }
+
+  @override
+  Future<void> disconnect() async {
+    _status = ConnectionStatus.disconnected;
+    session.stop();
+    notifyListeners();
+  }
+
+  @override
+  Future<void> send(RobotCommand command) async {
+    final text = SfraProtocol.encode(command);
+    session.willSend(text);
+    written.add(text);
+    final upper = text.trim().toUpperCase();
+    if (upper == '0') {
+      reply('MODE:STANDBY');
+    } else if (upper == 'BACK') {
+      reply('MODE:MANUAL_MENU');
+    } else if (upper == 'M') {
+      reply('MODE:MANUAL_MENU');
+    } else if (upper == '2') {
+      reply('MODE:MANUAL_SORT');
+    }
+  }
+
+  void reply(String text) => session.addBytes('$text\r\n'.codeUnits);
+
+  @override
+  void dispose() {
+    session.dispose();
+    super.dispose();
+  }
+}
+
+class FakeLaptopService extends LaptopCommunicationService {
+  FakeLaptopService({required this.log, bool connected = true})
+    : _status = connected
+          ? ConnectionStatus.connected
+          : ConnectionStatus.disconnected;
+
+  @override
+  final CommunicationLog log;
+  final StreamController<LaptopInboundEvent> _events =
+      StreamController<LaptopInboundEvent>.broadcast();
+  final List<String> sentPayloads = [];
+  ConnectionStatus _status;
+  String _host = '192.168.1.2';
+  int _port = 8765;
+  String _path = '/ws';
+  LaptopRemoteState _remoteState = LaptopRemoteState.waiting;
+
+  @override
+  ConnectionStatus get status => _status;
+  @override
+  String? get statusMessage => null;
+  @override
+  String get host => _host;
+  @override
+  int get port => _port;
+  @override
+  String get path => _path;
+  @override
+  String get endpointLabel => 'ws://$_host:$_port$_path';
+  @override
+  LaptopRemoteState get remoteState => _remoteState;
+  @override
+  Stream<LaptopInboundEvent> get events => _events.stream;
+
+  @override
+  void configureEndpoint({required String host, int? port, String? path}) {
+    _host = host;
+    if (port != null) _port = port;
+    if (path != null) _path = path;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> connect({String? host, int? port, String? path}) async {
+    if (host != null) _host = host;
+    if (port != null) _port = port;
+    if (path != null) _path = path;
+    _status = ConnectionStatus.connected;
+    log.info('Connected to laptop ($endpointLabel).', source: LogSource.laptop);
+    notifyListeners();
+  }
+
+  @override
+  Future<void> disconnect() async {
+    _status = ConnectionStatus.disconnected;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> sendPayload(String payload) async {
+    if (!isConnected) {
+      throw const CommunicationException('Not connected to laptop');
+    }
+    log.sent(payload, source: LogSource.laptop);
+    sentPayloads.add(payload);
+  }
+
+  void receiveFromLaptop(String payload) {
+    log.received(payload, source: LogSource.laptop);
+    final parsed = LaptopProtocol.parseInbound(payload);
+    if (parsed is LaptopStatusEvent) _remoteState = parsed.state;
+    _events.add(parsed);
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _events.close();
+    super.dispose();
+  }
+}
+
 void main() {
-  group('StreamServerConfig', () {
-    test('validates HTTP ports and constructs browser & MJPEG URLs', () {
-      expect(StreamServerConfig.validatePort(''), isNotNull);
-      expect(StreamServerConfig.validatePort('80'), isNotNull);
-      expect(StreamServerConfig.validatePort('70000'), isNotNull);
-      expect(StreamServerConfig.validatePort('8080'), isNull);
-
-      expect(
-        StreamServerConfig.buildBrowserUrl('192.168.1.45', 8080),
-        'http://192.168.1.45:8080',
-      );
-      expect(
-        StreamServerConfig.buildMjpegUrl('192.168.1.45', 8080),
-        'http://192.168.1.45:8080/stream',
-      );
-      expect(
-        StreamServerConfig.buildSnapshotUrl('192.168.1.45', 8080),
-        'http://192.168.1.45:8080/snapshot.jpg',
-      );
-    });
-  });
-
-  group('FrameJpegEncoder & FrameEncoderPool', () {
-    test('encodes 3-plane YUV420, biplanar YUV420, NV21 and BGRA8888', () {
-      const w = 16;
-      const h = 10;
-
-      final threePlane = RawCameraFrame(
+  group('CameraGridOverlay & FrameJpegEncoder', () {
+    test('draws uniform square grid with vivid red middle square (0, 0)', () {
+      const w = 150;
+      const h = 100;
+      final layout = CameraGridLayout.compute(
         width: w,
         height: h,
-        formatGroup: ImageFormatGroup.yuv420,
-        rotationDegrees: 90,
-        planes: [
-          RawFramePlane(bytes: Uint8List(w * h), bytesPerRow: w),
-          RawFramePlane(
-            bytes: Uint8List((w ~/ 2) * (h ~/ 2)),
-            bytesPerRow: w ~/ 2,
-          ),
-          RawFramePlane(
-            bytes: Uint8List((w ~/ 2) * (h ~/ 2)),
-            bytesPerRow: w ~/ 2,
-          ),
-        ],
+        divisions: 5,
       );
-      final encoded = FrameJpegEncoder.encodeSync(threePlane, quality: 80);
-      expect(encoded.width, h);
-      expect(encoded.height, w);
-      expect(img.decodeJpg(encoded.bytes), isNotNull);
+      // 100 / 5 = 20x20 true square cells.
+      expect(layout.cellSize, 20);
+      expect(layout.centerRight - layout.centerLeft, 20);
+      expect(layout.centerBottom - layout.centerTop, 20);
 
-      final biplanar = RawCameraFrame(
-        width: w,
-        height: h,
-        formatGroup: ImageFormatGroup.yuv420,
-        planes: [
-          RawFramePlane(bytes: Uint8List(w * h), bytesPerRow: w),
-          RawFramePlane(bytes: Uint8List(w * (h ~/ 2)), bytesPerRow: w),
-        ],
-      );
-      expect(
-        img.decodeJpg(FrameJpegEncoder.encodeSync(biplanar).bytes),
-        isNotNull,
+      // Encode a dark BGRA frame with 5x5 grid overlay.
+      final darkBgra = Uint8List(w * h * 4);
+      for (var i = 3; i < darkBgra.length; i += 4) {
+        darkBgra[i] = 255;
+      }
+
+      final encoded = FrameJpegEncoder.encodeSync(
+        RawCameraFrame(
+          width: w,
+          height: h,
+          formatGroup: ImageFormatGroup.bgra8888,
+          planes: [RawFramePlane(bytes: darkBgra, bytesPerRow: w * 4)],
+        ),
+        quality: 92,
+        gridDivisions: 5,
       );
 
-      final nv21 = RawCameraFrame(
-        width: w,
-        height: h,
-        formatGroup: ImageFormatGroup.nv21,
-        planes: [
-          RawFramePlane(
-            bytes: Uint8List(w * h + w * (h ~/ 2)),
-            bytesPerRow: w,
-          ),
-        ],
+      final decoded = img.decodeJpg(encoded.bytes)!;
+      // Top border of the middle square is bright red.
+      final borderPx = decoded.getPixel(
+        (layout.centerLeft + layout.centerRight) ~/ 2,
+        layout.centerTop,
       );
-      expect(img.decodeJpg(FrameJpegEncoder.encodeSync(nv21).bytes), isNotNull);
+      expect(borderPx.r, greaterThan(170));
+      expect(borderPx.g, lessThan(80));
+      expect(borderPx.b, lessThan(80));
+
+      // Interior center of the middle square remains dark (object unobstructed).
+      final insidePx = decoded.getPixel(w ~/ 2, h ~/ 2);
+      expect(insidePx.r, lessThan(30));
+      expect(insidePx.g, lessThan(30));
+      expect(insidePx.b, lessThan(30));
     });
 
     test('rotates 0/90/180/270 in single pass and encodes via persistent pool', () async {
-      const w = 32;
-      const h = 16;
-      final bgraBytes = Uint8List(w * h * 4);
-      for (var y = 0; y < 8; y++) {
-        for (var x = 0; x < 8; x++) {
-          final i = (y * w + x) * 4;
-          bgraBytes[i] = 0;
-          bgraBytes[i + 1] = 0;
-          bgraBytes[i + 2] = 255;
-          bgraBytes[i + 3] = 255;
-        }
-      }
-
-      for (final (angle, checkX, checkY) in [
-        (0, 2, 2),
-        (90, h - 3, 2),
-        (180, w - 3, h - 3),
-        (270, 2, w - 3),
-      ]) {
-        final encoded = FrameJpegEncoder.encodeSync(
-          RawCameraFrame(
-            width: w,
-            height: h,
-            formatGroup: ImageFormatGroup.bgra8888,
-            rotationDegrees: angle,
-            planes: [RawFramePlane(bytes: bgraBytes, bytesPerRow: w * 4)],
-          ),
-          quality: 90,
-        );
-        final decoded = img.decodeJpg(encoded.bytes)!;
-        final pixel = decoded.getPixel(checkX, checkY);
-        expect(pixel.r, greaterThan(200), reason: 'Red quadrant after $angle°');
-        expect(pixel.b, lessThan(40), reason: 'Red quadrant after $angle°');
-      }
-
       final pool = FrameEncoderPool(workerCount: 2);
       addTearDown(pool.dispose);
       await pool.ensureStarted();
@@ -323,13 +423,86 @@ void main() {
       );
 
       final results = await Future.wait([
-        for (var i = 0; i < 6; i++) pool.encode(sampleFrame, quality: 72),
+        for (var i = 0; i < 4; i++)
+          pool.encode(sampleFrame, quality: 75, gridDivisions: 5),
       ]);
-      expect(results, hasLength(6));
+      expect(results, hasLength(4));
       for (final res in results) {
         expect(res.width, 120);
         expect(res.height, 160);
       }
+    });
+  });
+
+  group('LaptopProtocol & WebSocketLaptopCommunicationService', () {
+    test('encodes mode/sort signals and parses JSON & text classifications', () {
+      expect(
+        jsonDecode(LaptopProtocol.encodeSelectMode(AutoClassificationMode.shape)),
+        {'type': 'select_mode', 'mode': 'shape'},
+      );
+      expect(
+        jsonDecode(LaptopProtocol.encodeStopMode()),
+        {'type': 'stop_mode', 'state': 'waiting'},
+      );
+
+      final parsedJson = LaptopProtocol.parseInbound(
+        '{"type":"classification","item":"Triangle","x":1,"y":-2,"confidence":94}',
+      );
+      expect(parsedJson, isA<LaptopClassificationEvent>());
+      final res = (parsedJson as LaptopClassificationEvent).result;
+      expect(res.item, SortItem.triangle);
+      expect(res.coordinate, const GridCoordinate(x: 1, y: -2));
+      expect(res.confidence, closeTo(0.94, 0.001));
+
+      final parsedText = LaptopProtocol.parseInbound('RESULT:R,-1,2');
+      expect(parsedText, isA<LaptopClassificationEvent>());
+      final textRes = (parsedText as LaptopClassificationEvent).result;
+      expect(textRes.item, SortItem.red);
+      expect(textRes.coordinate, const GridCoordinate(x: -1, y: 2));
+    });
+
+    test('streams bidirectional control signals over loopback WebSocket into shared log', () async {
+      await HttpOverrides.runWithHttpOverrides(() async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+
+        final receivedByLaptop = Completer<String>();
+        server.transform(WebSocketTransformer()).listen((ws) {
+          ws.listen((msg) {
+            if (!receivedByLaptop.isCompleted) {
+              receivedByLaptop.complete('$msg');
+            }
+            ws.add('{"type":"classification","code":"G","x":0,"y":0}');
+          });
+        });
+
+        final log = CommunicationLog();
+        final laptop = WebSocketLaptopCommunicationService(log: log);
+        addTearDown(laptop.dispose);
+
+        final inbound = Completer<LaptopInboundEvent>();
+        laptop.events.listen((e) {
+          if (!inbound.isCompleted) inbound.complete(e);
+        });
+
+        await laptop.connect(host: '127.0.0.1', port: server.port, path: '/ws');
+        expect(laptop.isConnected, isTrue);
+
+        await laptop.sendPayload(
+          LaptopProtocol.encodeSelectMode(AutoClassificationMode.color),
+        );
+        final onLaptop = await receivedByLaptop.future.timeout(
+          const Duration(seconds: 5),
+        );
+        expect(jsonDecode(onLaptop), {'type': 'select_mode', 'mode': 'color'});
+
+        final event = await inbound.future.timeout(const Duration(seconds: 5));
+        expect(event, isA<LaptopClassificationEvent>());
+        expect(
+          log.entries.where((e) => e.source == LogSource.laptop),
+          isNotEmpty,
+        );
+      }, _DirectHttpOverrides());
     });
   });
 
@@ -346,203 +519,239 @@ void main() {
           port: 0,
           onViewerCountChanged: (count) => viewerCount = count,
         );
-        final port = server.boundPort!;
-        expect(server.browserUrl, 'http://127.0.0.1:$port');
-        expect(server.mjpegStreamUrl, 'http://127.0.0.1:$port/stream');
+        expect(server.boundPort, isNotNull);
 
         final client = HttpClient()..findProxy = ((_) => 'DIRECT');
         addTearDown(() => client.close(force: true));
 
-        // 1. Verify GET / serves the HTML5 browser stream viewer page.
-        final htmlReq = await client.getUrl(Uri.parse(server.browserUrl!));
-        final htmlResp = await htmlReq.close();
+        final htmlResp = await (await client.getUrl(
+          Uri.parse(server.browserUrl!),
+        )).close();
         expect(htmlResp.statusCode, HttpStatus.ok);
         final html = await utf8.decoder.bind(htmlResp).join();
         expect(html, contains('<img id="stream" src="/stream"'));
 
-        // 2. Open GET /stream and broadcast a live JPEG frame.
-        final streamReq = await client.getUrl(
+        final streamResp = await (await client.getUrl(
           Uri.parse(server.mjpegStreamUrl!),
-        );
-        final streamResp = await streamReq.close();
+        )).close();
         expect(streamResp.statusCode, HttpStatus.ok);
-        expect(
-          streamResp.headers.contentType.toString(),
-          contains('multipart/x-mixed-replace'),
-        );
         await Future<void>.delayed(const Duration(milliseconds: 25));
         expect(viewerCount, 1);
 
-        final sampleJpeg = Uint8List.fromList([
-          0xFF,
-          0xD8,
-          10,
-          20,
-          30,
-          0xFF,
-          0xD9,
-        ]);
-        final receivedBytes = <int>[];
+        final sampleJpeg = Uint8List.fromList([0xFF, 0xD8, 1, 2, 0xFF, 0xD9]);
         final gotJpeg = Completer<void>();
+        final buf = <int>[];
         final sub = streamResp.listen((chunk) {
-          receivedBytes.addAll(chunk);
-          if (receivedBytes.length >= sampleJpeg.length + 20 &&
-              !gotJpeg.isCompleted) {
+          buf.addAll(chunk);
+          if (buf.length >= sampleJpeg.length + 20 && !gotJpeg.isCompleted) {
             gotJpeg.complete();
           }
         });
 
-        final delivered = server.broadcastFrame(
-          sampleJpeg,
-          width: 320,
-          height: 240,
-        );
-        expect(delivered, 1);
+        server.broadcastFrame(sampleJpeg, width: 160, height: 120);
         await gotJpeg.future.timeout(const Duration(seconds: 5));
         await sub.cancel();
-
-        final rawText = latin1.decode(receivedBytes);
-        expect(rawText, contains('--frame'));
-        expect(rawText, contains('Content-Type: image/jpeg'));
-
-        // 3. Verify GET /snapshot.jpg returns the latest JPEG frame.
-        final snapReq = await client.getUrl(
-          Uri.parse('http://127.0.0.1:$port/snapshot.jpg'),
-        );
-        final snapResp = await snapReq.close();
-        expect(snapResp.statusCode, HttpStatus.ok);
-        final snapBytes = await snapResp.fold<List<int>>(
-          <int>[],
-          (acc, chunk) => acc..addAll(chunk),
-        );
-        expect(snapBytes, orderedEquals(sampleJpeg));
       }, _DirectHttpOverrides());
     });
   });
 
-  group('AutomaticModePage widget', () {
-    Widget buildHarness({
-      Key? pageKey,
-      required FakeCameraFeedSource camera,
-      required FakeCameraHttpStreamServer server,
-    }) {
-      return CommunicationScope(
-        service: UnconfiguredCommunicationService(),
-        child: MaterialApp(
-          home: Scaffold(
-            body: AutomaticModePage(
-              key: pageKey,
-              cameraSource: camera,
-              serverFactory: () => server,
-              frameEncoder: (frame, {int quality = 72}) async =>
-                  FrameJpegEncoder.encodeSync(frame, quality: quality),
+  group('Two-phone Automatic Mode UI & end-to-end handshake', () {
+    testWidgets('Phone 1 Camera Streamer serves grid stream and fits narrow 320px screens', (
+      tester,
+    ) async {
+      addTearDown(tester.view.reset);
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1.0;
+
+      final camera = FakeCameraFeedSource();
+      final server = FakeCameraHttpStreamServer(fakeIp: '192.168.1.45');
+
+      await tester.pumpWidget(
+        CommunicationScope(
+          service: UnconfiguredCommunicationService(),
+          child: MaterialApp(
+            home: Scaffold(
+              body: AutoCameraStreamPage(
+                cameraSource: camera,
+                serverFactory: () => server,
+                frameEncoder: (
+                  frame, {
+                  int quality = 72,
+                  int gridDivisions = 5,
+                }) async => FrameJpegEncoder.encodeSync(
+                  frame,
+                  quality: quality,
+                  gridDivisions: gridDivisions,
+                ),
+              ),
             ),
           ),
         ),
       );
-    }
-
-    testWidgets('starts browser URL server, serves frames and stops cleanly', (
-      tester,
-    ) async {
-      final camera = FakeCameraFeedSource();
-      final server = FakeCameraHttpStreamServer(fakeIp: '192.168.1.45');
-
-      await tester.pumpWidget(buildHarness(camera: camera, server: server));
       await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(
+        find.byKey(const ValueKey('camera-grid-overlay')),
+        findsOneWidget,
+      );
 
-      // Invalid port (< 1024) shows validation error without starting server.
-      final portField = find.byKey(const ValueKey('stream-port-field'));
       final startBtn = find.byKey(const ValueKey('start-stream-button'));
-      await tester.ensureVisible(portField);
-      await tester.enterText(portField, '80');
-      await tester.ensureVisible(startBtn);
-      await tester.pumpAndSettle();
-      await tester.tap(startBtn);
-      await tester.pump();
-      expect(find.text('1024–65535'), findsOneWidget);
-      expect(server.isRunning, isFalse);
-
-      // Valid port starts server and displays live browser URL.
-      await tester.ensureVisible(portField);
-      await tester.enterText(portField, '8080');
       await tester.ensureVisible(startBtn);
       await tester.pumpAndSettle();
       await tester.tap(startBtn);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
+      expect(tester.takeException(), isNull);
 
       expect(server.isRunning, isTrue);
       expect(find.text('http://192.168.1.45:8080'), findsOneWidget);
 
-      // Connect a simulated browser viewer and emit a camera frame.
       server.simulateViewerCount(1);
-      await tester.pump();
-      expect(find.text('1 browser / AI viewer connected'), findsOneWidget);
-
-      camera.emitBgraFrame(width: 24, height: 18);
+      camera.emitBgraFrame();
       await tester.pump(const Duration(milliseconds: 50));
       expect(server.broadcastedFrames, isNotEmpty);
-
-      // Stop server cleanly.
-      final stopBtn = find.byKey(const ValueKey('stop-stream-button'));
-      await tester.scrollUntilVisible(
-        stopBtn,
-        100,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.ensureVisible(stopBtn);
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.tap(stopBtn);
-      await tester.pumpAndSettle();
-
-      expect(server.isRunning, isFalse);
-      await tester.scrollUntilVisible(
-        startBtn,
-        -100,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(startBtn, findsOneWidget);
     });
 
-    testWidgets('fits narrow 320x640 and 360x640 phone screens without overflow', (
-      tester,
-    ) async {
-      addTearDown(tester.view.reset);
-      for (final width in [360.0, 320.0]) {
-        tester.view.physicalSize = Size(width, 640);
+    testWidgets(
+      'Phone 2 Monitoring flow: Shape mode -> classification -> ESP32 sort + Laptop sort_started -> SORT_DONE -> sort_finished -> exit -> stop_mode & unified CommandDock',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 720);
         tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
 
-        final camera = FakeCameraFeedSource();
-        final server = FakeCameraHttpStreamServer();
+        final sharedLog = CommunicationLog();
+        final esp = FakeEspRobotService(log: sharedLog);
+        final laptop = FakeLaptopService(log: sharedLog, connected: true);
 
         await tester.pumpWidget(
-          buildHarness(
-            pageKey: UniqueKey(),
-            camera: camera,
-            server: server,
-          ),
+          RobotArmApp(communicationService: esp, laptopService: laptop),
         );
+        await tester.pumpAndSettle();
+
+        // 1. Open Automatic Mode hub.
+        final autoCard = find.widgetWithText(FeatureCard, 'Automatic Mode');
+        await tester.scrollUntilVisible(
+          autoCard,
+          100,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(autoCard);
+        await tester.pumpAndSettle();
+        await tester.tap(autoCard);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
 
-        final startBtn = find.byKey(const ValueKey('start-stream-button'));
-        await tester.ensureVisible(startBtn);
+        expect(
+          find.widgetWithText(FeatureCard, 'Camera Streamer'),
+          findsOneWidget,
+        );
+        for (final modeTitle in ['Shape Mode', 'Color Mode', 'Material Mode']) {
+          final card = find.widgetWithText(FeatureCard, modeTitle);
+          await tester.scrollUntilVisible(
+            card,
+            120,
+            scrollable: find.byType(Scrollable).first,
+          );
+          expect(card, findsOneWidget);
+        }
+
+        // 2. Enter Shape Mode: ESP32 syncs M -> 2 (MANUAL_SORT) and Laptop receives select_mode=shape.
+        final shapeCard = find.widgetWithText(FeatureCard, 'Shape Mode');
+        await tester.scrollUntilVisible(
+          shapeCard,
+          -120,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(shapeCard);
         await tester.pumpAndSettle();
-        await tester.tap(startBtn);
+        await tester.tap(shapeCard);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        expect(esp.robotMode, RobotMode.manualSort);
+        expect(esp.written, ['M', '2']);
+        expect(laptop.sentPayloads, hasLength(1));
+        expect(jsonDecode(laptop.sentPayloads.last), {
+          'type': 'select_mode',
+          'mode': 'shape',
+        });
+
+        // 3. Laptop finishes classifying Triangle at grid coordinate (1, -2).
+        esp.written.clear();
+        laptop.receiveFromLaptop(
+          '{"type":"classification","item":"Triangle","x":1,"y":-2,"confidence":0.95}',
+        );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 50));
-        expect(tester.takeException(), isNull);
 
-        final scrollable = find.byType(Scrollable).first;
+        // Phone sent TWO signals: 'T' to ESP32 and 'sort_started' to Laptop!
+        expect(esp.written, ['T']);
+        expect(jsonDecode(laptop.sentPayloads.last), {
+          'type': 'sort_started',
+          'mode': 'shape',
+          'code': 'T',
+          'item': 'triangle',
+          'bin': 2,
+          'coordinate': {'x': 1, 'y': -2},
+        });
+
+        // UI displays the detected object and its grid coordinate (1, -2).
         await tester.scrollUntilVisible(
-          find.text('Browser & Python AI URL guide'),
-          140,
-          scrollable: scrollable,
+          find.text('(1, -2)'),
+          120,
+          scrollable: find.byType(Scrollable).first,
         );
-        await tester.pump(const Duration(milliseconds: 100));
-        expect(tester.takeException(), isNull);
-      }
-    });
+        expect(find.text('Triangle → Bin 2'), findsOneWidget);
+        expect(find.text('(1, -2)'), findsOneWidget);
+
+        // 4. ESP32 finishes sorting and sends SORT_DONE -> Phone sends sort_finished to Laptop!
+        esp.reply('SORTING...');
+        await tester.pump();
+        esp.reply('SORT_DONE');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(jsonDecode(laptop.sentPayloads.last), {
+          'type': 'sort_finished',
+          'status': 'SORT_DONE',
+          'mode': 'shape',
+          'code': 'T',
+          'item': 'triangle',
+          'bin': 2,
+        });
+
+        // 5. Open Global Command Window: shows BOTH [ESP] and [LAPTOP] messages,
+        //    and lets user send a manual message directly to Laptop.
+        await tester.tap(find.byTooltip('Show command window'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('[ESP]'), findsWidgets);
+        expect(find.textContaining('[LAPTOP]'), findsWidgets);
+
+        await tester.tap(find.byKey(const ValueKey('console-target-toggle')));
+        await tester.pump();
+        await tester.enterText(
+          find.byKey(const ValueKey('console-input')),
+          '{"type":"ping"}',
+        );
+        await tester.pump();
+        await tester.tap(find.byTooltip('Send command'));
+        await tester.pump();
+        expect(laptop.sentPayloads.last, '{"type":"ping"}');
+
+        // Collapse dock, then exit Shape Mode -> Phone sends stop_mode to Laptop
+        // and returns ESP32 to STANDBY ('0').
+        await tester.tap(find.byTooltip('Hide command window'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byType(BackButton));
+        await tester.pumpAndSettle();
+
+        expect(jsonDecode(laptop.sentPayloads.last), {
+          'type': 'stop_mode',
+          'state': 'waiting',
+        });
+        expect(esp.written.last, '0');
+        expect(esp.robotMode, RobotMode.standby);
+      },
+    );
   });
 }

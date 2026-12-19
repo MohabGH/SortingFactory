@@ -12,12 +12,14 @@ class BrowserStreamCard extends StatelessWidget {
     required this.portController,
     required this.quality,
     required this.maxFps,
+    required this.gridDivisions,
     required this.serverState,
     required this.browserUrl,
     required this.mjpegStreamUrl,
     required this.activeViewers,
     required this.onQualityChanged,
     required this.onMaxFpsChanged,
+    required this.onGridDivisionsChanged,
     required this.onStartPressed,
     required this.onStopPressed,
   });
@@ -26,12 +28,14 @@ class BrowserStreamCard extends StatelessWidget {
   final TextEditingController portController;
   final StreamQualityPreset quality;
   final int maxFps;
+  final int gridDivisions;
   final StreamServerState serverState;
   final String? browserUrl;
   final String? mjpegStreamUrl;
   final int activeViewers;
   final ValueChanged<StreamQualityPreset> onQualityChanged;
   final ValueChanged<int> onMaxFpsChanged;
+  final ValueChanged<int> onGridDivisionsChanged;
   final VoidCallback onStartPressed;
   final VoidCallback onStopPressed;
 
@@ -85,6 +89,30 @@ class BrowserStreamCard extends StatelessWidget {
                   hintText: '8080',
                   prefixIcon: Icon(Icons.public_rounded),
                 ),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<int>(
+                key: const ValueKey('stream-grid-dropdown'),
+                isExpanded: true,
+                initialValue: gridDivisions,
+                decoration: const InputDecoration(
+                  labelText: 'Coordinate square grid (red middle square)',
+                  prefixIcon: Icon(Icons.grid_4x4_rounded),
+                ),
+                items: [
+                  for (final div in StreamServerConfig.supportedGridOptions)
+                    DropdownMenuItem(
+                      value: div,
+                      child: Text(
+                        '$div×$div squares · red center (0, 0)',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (val) {
+                  if (val != null) onGridDivisionsChanged(val);
+                },
               ),
               const SizedBox(height: 12),
               Row(

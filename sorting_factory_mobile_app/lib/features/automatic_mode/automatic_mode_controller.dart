@@ -10,7 +10,11 @@ import 'services/camera_http_stream_server.dart';
 
 /// Function signature used to encode a raw camera frame into JPEG bytes.
 typedef FrameEncoderCallback =
-    Future<EncodedJpegFrame> Function(RawCameraFrame frame, {int quality});
+    Future<EncodedJpegFrame> Function(
+      RawCameraFrame frame, {
+      int quality,
+      int gridDivisions,
+    });
 
 /// Coordinates camera preview, pipelined multi-isolate JPEG encoding and the
 /// phone-hosted HTTP browser / MJPEG stream server in Automatic Mode.
@@ -87,6 +91,7 @@ class AutomaticModeController extends ChangeNotifier {
       port: _config.port,
       quality: quality,
       maxFps: _config.maxFps,
+      gridDivisions: _config.gridDivisions,
     );
     _notifySafely();
     await camera.setResolution(quality.resolution);
@@ -99,6 +104,19 @@ class AutomaticModeController extends ChangeNotifier {
       port: _config.port,
       quality: _config.quality,
       maxFps: maxFps,
+      gridDivisions: _config.gridDivisions,
+    );
+    _notifySafely();
+  }
+
+  /// Updates the square coordinate grid density immediately (even while live).
+  void updateGridDivisions(int divisions) {
+    if (_config.gridDivisions == divisions) return;
+    _config = StreamServerConfig(
+      port: _config.port,
+      quality: _config.quality,
+      maxFps: _config.maxFps,
+      gridDivisions: divisions,
     );
     _notifySafely();
   }
@@ -258,9 +276,18 @@ class AutomaticModeController extends ChangeNotifier {
             );
 
       final quality = _config.quality.jpegQuality;
+      final gridDivisions = _config.gridDivisions;
       final encoded = _customEncoder != null
-          ? await _customEncoder(orientedInput, quality: quality)
-          : await _encoderPool!.encode(orientedInput, quality: quality);
+          ? await _customEncoder(
+              orientedInput,
+              quality: quality,
+              gridDivisions: gridDivisions,
+            )
+          : await _encoderPool!.encode(
+              orientedInput,
+              quality: quality,
+              gridDivisions: gridDivisions,
+            );
 
       final server = _server;
       if (!isRunning || server == null || !server.isRunning || _disposed) {

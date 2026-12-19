@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:camera/camera.dart';
 import 'package:image/image.dart' as img;
 
+import 'grid_overlay.dart';
+
 /// Serializable copy of a single camera plane safe to pass across isolates.
 class RawFramePlane {
   const RawFramePlane({
@@ -80,14 +82,18 @@ class FastFrameJpegConverter {
   final img.JpegEncoder _jpegEncoder;
   Uint8List? _rgbScratch;
 
-  EncodedJpegFrame encode(RawCameraFrame frame, {int quality = 72}) {
+  EncodedJpegFrame encode(
+    RawCameraFrame frame, {
+    int quality = 72,
+    int gridDivisions = 0,
+  }) {
     if (frame.planes.isEmpty || frame.width <= 0 || frame.height <= 0) {
       throw ArgumentError('Camera frame has invalid dimensions or no planes.');
     }
 
     final rotation = ((frame.rotationDegrees % 360) + 360) % 360;
     if (_isRawJpeg(frame)) {
-      return _encodeRawJpegInput(frame, rotation, quality);
+      return _encodeRawJpegInput(frame, rotation, quality, gridDivisions);
     }
 
     final swapAxes = rotation == 90 || rotation == 270;
@@ -96,6 +102,14 @@ class FastFrameJpegConverter {
     final rgb = _acquireRgbBuffer(outWidth * outHeight * 3);
 
     _writeOrientedRgb(frame, rgb, rotation);
+    if (gridDivisions > 0) {
+      CameraGridOverlay.drawOntoRgb(
+        rgb,
+        width: outWidth,
+        height: outHeight,
+        divisions: gridDivisions,
+      );
+    }
 
     final wrapped = img.Image.fromBytes(
       width: outWidth,
@@ -127,9 +141,10 @@ class FastFrameJpegConverter {
     RawCameraFrame frame,
     int rotation,
     int quality,
+    int gridDivisions,
   ) {
     final rawBytes = frame.planes.first.bytes;
-    if (rotation == 0) {
+    if (rotation == 0 && gridDivisions <= 0) {
       return EncodedJpegFrame(
         bytes: rawBytes,
         width: frame.width,
@@ -140,10 +155,27 @@ class FastFrameJpegConverter {
     if (decoded == null) {
       throw ArgumentError('Failed to decode passthrough JPEG camera frame.');
     }
-    final rotated = img.copyRotate(decoded, angle: rotation);
+    final rotated = rotation == 0
+        ? decoded
+        : img.copyRotate(decoded, angle: rotation);
+    final rgb = rotated.getBytes(order: img.ChannelOrder.rgb);
+    if (gridDivisions > 0) {
+      CameraGridOverlay.drawOntoRgb(
+        rgb,
+        width: rotated.width,
+        height: rotated.height,
+        divisions: gridDivisions,
+      );
+    }
+    final wrapped = img.Image.fromBytes(
+      width: rotated.width,
+      height: rotated.height,
+      bytes: rgb.buffer,
+      numChannels: 3,
+    );
     _jpegEncoder.setQuality(quality.clamp(10, 100));
     final jpeg = _jpegEncoder.encode(
-      rotated,
+      wrapped,
       chroma: img.JpegChroma.yuv420,
       singleFrame: true,
     );
@@ -388,11 +420,12 @@ abstract final class FrameJpegEncoder {
   static Future<EncodedJpegFrame> encodeAsync(
     RawCameraFrame frame, {
     int quality = 72,
+    int gridDivisions = 0,
   }) {
     return Isolate.run(
       () => FastFrameJpegConverter(
         initialQuality: quality,
-      ).encode(frame, quality: quality),
+      ).encode(frame, quality: quality, gridDivisions: gridDivisions),
     );
   }
 
@@ -400,7 +433,12 @@ abstract final class FrameJpegEncoder {
   static EncodedJpegFrame encodeSync(
     RawCameraFrame frame, {
     int quality = 72,
+    int gridDivisions = 0,
   }) {
-    return _sharedSync.encode(frame, quality: quality);
+    return _sharedSync.encode(
+      frame,
+      quality: quality,
+      gridDivisions: gridDivisions,
+    );
   }
 }

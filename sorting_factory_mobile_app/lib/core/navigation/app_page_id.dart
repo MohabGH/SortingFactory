@@ -8,5 +8,9 @@ enum AppPageId {
   armControl,
   manualSorting,
   automaticMode,
+  autoCameraStream,
+  autoShapeMode,
+  autoColorMode,
+  autoMaterialMode,
   settings,
 }

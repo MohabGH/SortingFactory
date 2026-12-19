@@ -63,6 +63,7 @@ class FrameEncoderPool {
   Future<EncodedJpegFrame> encode(
     RawCameraFrame frame, {
     int quality = 72,
+    int gridDivisions = 5,
   }) async {
     if (_disposed) {
       throw StateError('FrameEncoderPool has been disposed.');
@@ -75,7 +76,7 @@ class FrameEncoderPool {
     }
 
     final worker = _pickWorker();
-    return worker.encode(frame, quality: quality);
+    return worker.encode(frame, quality: quality, gridDivisions: gridDivisions);
   }
 
   _EncoderWorkerHandle _pickWorker() {
@@ -139,7 +140,11 @@ class _EncoderWorkerHandle {
     );
   }
 
-  Future<EncodedJpegFrame> encode(RawCameraFrame frame, {required int quality}) {
+  Future<EncodedJpegFrame> encode(
+    RawCameraFrame frame, {
+    required int quality,
+    required int gridDivisions,
+  }) {
     if (_disposed) {
       return Future.error(StateError('Encoder worker disposed'));
     }
@@ -163,6 +168,7 @@ class _EncoderWorkerHandle {
       frame.formatGroup.index,
       frame.rotationDegrees,
       quality,
+      gridDivisions,
       planePayload,
     ]);
 
@@ -230,7 +236,8 @@ void _encoderWorkerEntryPoint(SendPort initReplyPort) {
       final formatIndex = message[3] as int;
       final rotation = message[4] as int;
       final quality = message[5] as int;
-      final rawPlanes = message[6] as List<Object?>;
+      final gridDivisions = message[6] as int;
+      final rawPlanes = message[7] as List<Object?>;
 
       final planes = <RawFramePlane>[
         for (final entry in rawPlanes.cast<List<Object?>>())
@@ -251,7 +258,11 @@ void _encoderWorkerEntryPoint(SendPort initReplyPort) {
         planes: planes,
       );
 
-      final encoded = converter.encode(frame, quality: quality);
+      final encoded = converter.encode(
+        frame,
+        quality: quality,
+        gridDivisions: gridDivisions,
+      );
       target.send([
         jobId,
         true,

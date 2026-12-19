@@ -5,6 +5,9 @@ import '../core/communication/robot_communication_service.dart';
 import '../core/communication/robot_mode_synchronizer.dart';
 import '../core/communication/unconfigured_communication_service.dart';
 import '../core/constants/app_info.dart';
+import '../core/laptop/auto_sorting_coordinator.dart';
+import '../core/laptop/laptop_communication_service.dart';
+import '../core/laptop/laptop_scope.dart';
 import '../core/navigation/app_page_id.dart';
 import '../core/navigation/navigation_controller.dart';
 import '../core/navigation/navigation_scope.dart';
@@ -14,16 +17,21 @@ import 'theme/app_theme.dart';
 
 /// Root widget of the application.
 ///
-/// Owns the app-wide singletons (navigation state, the communication
-/// service and the robot mode synchronizer) and exposes them to the widget
-/// tree through inherited scopes.
+/// Owns the app-wide singletons (navigation state, ESP32 communication
+/// service, Laptop Wi-Fi communication service, robot mode synchronizer and
+/// automatic sorting coordinator) and exposes them through inherited scopes.
 class RobotArmApp extends StatefulWidget {
-  const RobotArmApp({super.key, this.communicationService});
+  const RobotArmApp({
+    super.key,
+    this.communicationService,
+    this.laptopService,
+  });
 
-  /// Transport used to talk to the robot. `main.dart` passes a
-  /// `BleCommunicationService`; tests can inject fakes. Defaults to the
-  /// no-op [UnconfiguredCommunicationService].
+  /// Transport used to talk to the ESP32 microcontroller.
   final RobotCommunicationService? communicationService;
+
+  /// Wi-Fi transport used by the Monitoring Phone to talk to the AI Laptop.
+  final LaptopCommunicationService? laptopService;
 
   @override
   State<RobotArmApp> createState() => _RobotArmAppState();
@@ -33,11 +41,18 @@ class _RobotArmAppState extends State<RobotArmApp> {
   final NavigationController _navigation = NavigationController();
   late final RobotCommunicationService _communication =
       widget.communicationService ?? UnconfiguredCommunicationService();
+  late final LaptopCommunicationService _laptop =
+      widget.laptopService ??
+      WebSocketLaptopCommunicationService(log: _communication.log);
   late final RobotModeSynchronizer _modeSync = RobotModeSynchronizer(
     service: _communication,
   );
+  late final AutoSortingCoordinator _autoCoordinator = AutoSortingCoordinator(
+    espService: _communication,
+    laptopService: _laptop,
+  );
 
-  bool _inManualFlow = false;
+  bool _inRobotFlow = false;
 
   @override
   void initState() {
@@ -46,19 +61,20 @@ class _RobotArmAppState extends State<RobotArmApp> {
     _onPageChanged();
   }
 
-  /// Keeps the ESP32 mode synced with the manual pages, returns to STANDBY
-  /// (`0`) when leaving Manual Mode for Home / Automatic Mode so re-entering
-  /// Manual Mode sends `M` again, and sends nothing on Home / Automatic /
-  /// Settings otherwise.
+  /// Syncs both the ESP32 firmware mode and the Laptop AI mode with the
+  /// visible destination.
   void _onPageChanged() {
     final destination = AppDestinations.byId(_navigation.current);
+    _autoCoordinator.syncWithPage(destination.id);
+
     if (destination.robotMode != null) {
-      _inManualFlow = true;
+      _inRobotFlow = true;
       _modeSync.target = destination.robotMode;
     } else if (destination.id == AppPageId.home ||
-        destination.id == AppPageId.automaticMode) {
-      if (_inManualFlow) {
-        _inManualFlow = false;
+        destination.id == AppPageId.automaticMode ||
+        destination.id == AppPageId.autoCameraStream) {
+      if (_inRobotFlow) {
+        _inRobotFlow = false;
         _modeSync.exitToStandby();
       } else {
         _modeSync.target = null;
@@ -72,8 +88,10 @@ class _RobotArmAppState extends State<RobotArmApp> {
   @override
   void dispose() {
     _navigation.removeListener(_onPageChanged);
+    _autoCoordinator.dispose();
     _modeSync.dispose();
     _navigation.dispose();
+    _laptop.dispose();
     _communication.dispose();
     super.dispose();
   }
@@ -82,17 +100,23 @@ class _RobotArmAppState extends State<RobotArmApp> {
   Widget build(BuildContext context) {
     return CommunicationScope(
       service: _communication,
-      child: RobotModeScope(
-        synchronizer: _modeSync,
-        child: NavigationScope(
-          controller: _navigation,
-          child: MaterialApp(
-            title: AppInfo.name,
-            debugShowCheckedModeBanner: false,
-            theme: AppTheme.light(),
-            darkTheme: AppTheme.dark(),
-            themeMode: ThemeMode.system,
-            home: const AppShell(),
+      child: LaptopScope(
+        service: _laptop,
+        child: AutoSortingScope(
+          coordinator: _autoCoordinator,
+          child: RobotModeScope(
+            synchronizer: _modeSync,
+            child: NavigationScope(
+              controller: _navigation,
+              child: MaterialApp(
+                title: AppInfo.name,
+                debugShowCheckedModeBanner: false,
+                theme: AppTheme.light(),
+                darkTheme: AppTheme.dark(),
+                themeMode: ThemeMode.system,
+                home: const AppShell(),
+              ),
+            ),
           ),
         ),
       ),

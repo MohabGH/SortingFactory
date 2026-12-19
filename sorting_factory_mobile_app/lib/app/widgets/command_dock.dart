@@ -7,6 +7,7 @@ import '../../core/communication/connection_status.dart';
 import '../../core/communication/robot_command.dart';
 import '../../core/communication/robot_communication_service.dart';
 import '../../core/communication/sfra_protocol.dart';
+import '../../core/laptop/laptop_scope.dart';
 import '../../core/navigation/app_page_id.dart';
 import '../../core/navigation/navigation_scope.dart';
 
@@ -43,6 +44,7 @@ class _CommandDockState extends State<CommandDock> {
   double _preferredLogHeight = 220;
   int _seenTotal = 0;
   bool _sending = false;
+  LogSource _targetPeer = LogSource.esp32;
 
   bool get _expanded => widget.expanded.value;
 
@@ -80,12 +82,38 @@ class _CommandDockState extends State<CommandDock> {
 
   Future<void> _submit() async {
     final text = _input.text.trim();
+    if (text.isEmpty || _sending) return;
+
+    if (_targetPeer == LogSource.laptop) {
+      await _submitToLaptop(text);
+    } else {
+      await _submitToEsp(text);
+    }
+  }
+
+  Future<void> _submitToEsp(String text) async {
     final service = CommunicationScope.read(context);
-    if (text.isEmpty || _sending || !service.isConnected) return;
+    if (!service.isConnected) return;
 
     setState(() => _sending = true);
     try {
       await service.send(RawTextCommand(text));
+      _input.clear();
+    } on CommunicationException {
+      // Already recorded in the log shown right above the input.
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+    if (mounted) _focus.requestFocus();
+  }
+
+  Future<void> _submitToLaptop(String text) async {
+    final laptop = LaptopScope.maybeRead(context);
+    if (laptop == null || !laptop.isConnected) return;
+
+    setState(() => _sending = true);
+    try {
+      await laptop.sendPayload(text);
       _input.clear();
     } on CommunicationException {
       // Already recorded in the log shown right above the input.
@@ -134,7 +162,11 @@ class _CommandDockState extends State<CommandDock> {
   @override
   Widget build(BuildContext context) {
     final service = CommunicationScope.of(context);
+    final laptop = LaptopScope.maybeOf(context);
     final scheme = Theme.of(context).colorScheme;
+    final targetConnected = _targetPeer == LogSource.laptop
+        ? (laptop?.isConnected ?? false)
+        : service.isConnected;
 
     return ValueListenableBuilder<bool>(
       valueListenable: widget.expanded,
@@ -200,8 +232,15 @@ class _CommandDockState extends State<CommandDock> {
                             _ConsoleInput(
                               controller: _input,
                               focusNode: _focus,
-                              connected: service.isConnected,
+                              targetPeer: _targetPeer,
+                              hasLaptopOption: laptop != null,
+                              connected: targetConnected,
                               sending: _sending,
+                              onToggleTarget: () => setState(() {
+                                _targetPeer = _targetPeer == LogSource.esp32
+                                    ? LogSource.laptop
+                                    : LogSource.esp32;
+                              }),
                               onSubmit: _submit,
                             ),
                           ],
@@ -509,7 +548,7 @@ class _ConsoleLog extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.all(12),
                   child: Text(
-                    'Sent commands and ESP32 replies will appear here.',
+                    'Messages sent & received with ESP32 and Laptop appear here.',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: scheme.onSurfaceVariant,
@@ -560,12 +599,20 @@ class _ConsoleLine extends StatelessWidget {
   }
 
   static String plainText(CommunicationLogEntry e) =>
-      '${_time(e.time)} ${_tag(e.direction)} ${e.text}';
+      '${_time(e.time)} [${e.source.tag}] ${_tag(e.direction)} ${e.text}';
 
   Color _color(ColorScheme scheme, Brightness brightness) {
     final success = brightness == Brightness.dark
         ? const Color(0xFF81C784)
         : const Color(0xFF2E7D32);
+    if (entry.source == LogSource.laptop) {
+      return switch (entry.direction) {
+        LogDirection.sent => scheme.tertiary,
+        LogDirection.received => success,
+        LogDirection.info => scheme.onSurfaceVariant,
+        LogDirection.error => scheme.error,
+      };
+    }
     return switch (entry.direction) {
       LogDirection.sent => scheme.primary,
       LogDirection.info => scheme.onSurfaceVariant,
@@ -591,6 +638,9 @@ class _ConsoleLine extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final color = _color(scheme, theme.brightness);
+    final peerColor = entry.source == LogSource.laptop
+        ? scheme.tertiary
+        : scheme.primary;
     final isMessage =
         entry.direction == LogDirection.sent ||
         entry.direction == LogDirection.received;
@@ -604,6 +654,13 @@ class _ConsoleLine extends StatelessWidget {
             TextSpan(
               text: '${_time(entry.time)} ',
               style: TextStyle(color: scheme.outline),
+            ),
+            TextSpan(
+              text: '[${entry.source.tag}] ',
+              style: TextStyle(
+                color: peerColor,
+                fontWeight: FontWeight.w700,
+              ),
             ),
             TextSpan(
               text: '${_tag(entry.direction)} ',
@@ -628,20 +685,27 @@ class _ConsoleInput extends StatelessWidget {
   const _ConsoleInput({
     required this.controller,
     required this.focusNode,
+    required this.targetPeer,
+    required this.hasLaptopOption,
     required this.connected,
     required this.sending,
+    required this.onToggleTarget,
     required this.onSubmit,
   });
 
   final TextEditingController controller;
   final FocusNode focusNode;
+  final LogSource targetPeer;
+  final bool hasLaptopOption;
   final bool connected;
   final bool sending;
+  final VoidCallback onToggleTarget;
   final VoidCallback onSubmit;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final isLaptop = targetPeer == LogSource.laptop;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
@@ -649,11 +713,20 @@ class _ConsoleInput extends StatelessWidget {
         valueListenable: controller,
         builder: (context, value, _) {
           final text = value.text.trim();
-          final info = text.isEmpty ? null : SfraProtocol.describe(text);
+          final info = (!isLaptop && text.isNotEmpty)
+              ? SfraProtocol.describe(text)
+              : null;
           final canSend = connected && !sending && text.isNotEmpty;
 
           return Row(
             children: [
+              if (hasLaptopOption) ...[
+                _PeerTargetButton(
+                  targetPeer: targetPeer,
+                  onTap: onToggleTarget,
+                ),
+                const SizedBox(width: 6),
+              ],
               Expanded(
                 child: TextField(
                   key: const ValueKey('console-input'),
@@ -665,19 +738,19 @@ class _ConsoleInput extends StatelessWidget {
                   textInputAction: TextInputAction.send,
                   onSubmitted: (_) => onSubmit(),
                   inputFormatters: [
-                    // The firmware only accepts printable ASCII.
+                    // Printable ASCII covers both ESP32 commands and Laptop JSON.
                     FilteringTextInputFormatter.allow(RegExp(r'[ -~]')),
-                    LengthLimitingTextInputFormatter(200),
+                    LengthLimitingTextInputFormatter(300),
                   ],
                   style: _ConsoleLine.mono(
                     Theme.of(context),
                   ).copyWith(fontSize: 14),
                   decoration: InputDecoration(
                     isDense: true,
-                    hintText: connected
-                        ? 'e.g. M, 1, ${SfraProtocol.example}, R, H, E'
-                        : 'Connect to send commands',
-                    prefixIcon: const Icon(Icons.chevron_right_rounded),
+                    hintText: _hintText(isLaptop: isLaptop, connected: connected),
+                    prefixIcon: hasLaptopOption
+                        ? null
+                        : const Icon(Icons.chevron_right_rounded),
                     suffixIcon: info == null
                         ? null
                         : Tooltip(
@@ -707,6 +780,68 @@ class _ConsoleInput extends StatelessWidget {
             ],
           );
         },
+      ),
+    );
+  }
+
+  static String _hintText({required bool isLaptop, required bool connected}) {
+    if (!connected) {
+      return isLaptop
+          ? 'Connect to laptop to send'
+          : 'Connect to ESP32 to send';
+    }
+    return isLaptop
+        ? 'e.g. {"type":"select_mode","mode":"color"}'
+        : 'e.g. M, 1, ${SfraProtocol.example}, R, H, E';
+  }
+}
+
+class _PeerTargetButton extends StatelessWidget {
+  const _PeerTargetButton({required this.targetPeer, required this.onTap});
+
+  final LogSource targetPeer;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isLaptop = targetPeer == LogSource.laptop;
+    final bg = isLaptop ? scheme.tertiaryContainer : scheme.primaryContainer;
+    final fg = isLaptop ? scheme.onTertiaryContainer : scheme.onPrimaryContainer;
+
+    return Tooltip(
+      message: 'Tap to switch send target (ESP32 / Laptop)',
+      child: Material(
+        color: bg,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          key: const ValueKey('console-target-toggle'),
+          borderRadius: BorderRadius.circular(10),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  isLaptop ? Icons.laptop_mac_rounded : Icons.memory_rounded,
+                  size: 16,
+                  color: fg,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  targetPeer.tag,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: fg,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

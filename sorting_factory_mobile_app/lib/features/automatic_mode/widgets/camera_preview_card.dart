@@ -1,15 +1,18 @@
 import 'package:flutter/material.dart';
 
+import '../encoding/grid_overlay.dart';
 import '../services/camera_feed_source.dart';
 
-/// Displays the live camera viewfinder with streaming status badge and quick
-/// controls for torch lighting, 90° mount rotation and lens switching.
+/// Displays the live camera viewfinder with the square coordinate grid + red
+/// center square overlay, streaming status badge, and quick controls for torch
+/// lighting, 90° mount rotation and lens switching.
 class CameraPreviewCard extends StatelessWidget {
   const CameraPreviewCard({
     super.key,
     required this.camera,
     required this.isStreaming,
     required this.extraRotationDegrees,
+    required this.gridDivisions,
     required this.onRetry,
     required this.onRotate,
   });
@@ -17,6 +20,7 @@ class CameraPreviewCard extends StatelessWidget {
   final CameraFeedSource camera;
   final bool isStreaming;
   final int extraRotationDegrees;
+  final int gridDivisions;
   final VoidCallback onRetry;
   final VoidCallback onRotate;
 
@@ -36,6 +40,7 @@ class CameraPreviewCard extends StatelessWidget {
                   _ViewportBody(
                     camera: camera,
                     extraRotationDegrees: extraRotationDegrees,
+                    gridDivisions: gridDivisions,
                     onRetry: onRetry,
                   ),
                   Positioned(
@@ -47,6 +52,7 @@ class CameraPreviewCard extends StatelessWidget {
                       isStreaming: isStreaming,
                       cameraLabel: camera.activeCameraLabel,
                       extraRotationDegrees: extraRotationDegrees,
+                      gridDivisions: gridDivisions,
                     ),
                   ),
                   if (camera.isInitialized)
@@ -72,11 +78,13 @@ class _ViewportBody extends StatelessWidget {
   const _ViewportBody({
     required this.camera,
     required this.extraRotationDegrees,
+    required this.gridDivisions,
     required this.onRetry,
   });
 
   final CameraFeedSource camera;
   final int extraRotationDegrees;
+  final int gridDivisions;
   final VoidCallback onRetry;
 
   @override
@@ -128,13 +136,77 @@ class _ViewportBody extends StatelessWidget {
     }
 
     final quarterTurns = (extraRotationDegrees ~/ 90) % 4;
-    return Center(
-      child: RotatedBox(
-        quarterTurns: quarterTurns,
-        child: camera.buildPreview(context),
-      ),
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Center(
+          child: RotatedBox(
+            quarterTurns: quarterTurns,
+            child: camera.buildPreview(context),
+          ),
+        ),
+        if (gridDivisions > 0)
+          IgnorePointer(
+            child: CustomPaint(
+              key: const ValueKey('camera-grid-overlay'),
+              painter: _PreviewGridPainter(divisions: gridDivisions),
+            ),
+          ),
+      ],
     );
   }
+}
+
+class _PreviewGridPainter extends CustomPainter {
+  const _PreviewGridPainter({required this.divisions});
+
+  final int divisions;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width.round();
+    final h = size.height.round();
+    if (w < 8 || h < 8 || divisions <= 0) return;
+
+    final layout = CameraGridLayout.compute(
+      width: w,
+      height: h,
+      divisions: divisions,
+    );
+
+    final gridPaint = Paint()
+      ..color = const Color(0xCCFFFFFF)
+      ..strokeWidth = 1.0
+      ..style = PaintingStyle.stroke;
+
+    for (final x in layout.verticalLines) {
+      final dx = x.toDouble();
+      canvas.drawLine(Offset(dx, 0), Offset(dx, size.height), gridPaint);
+    }
+    for (final y in layout.horizontalLines) {
+      final dy = y.toDouble();
+      canvas.drawLine(Offset(0, dy), Offset(size.width, dy), gridPaint);
+    }
+
+    final redPaint = Paint()
+      ..color = const Color(0xFFFF1818)
+      ..strokeWidth = 2.5
+      ..style = PaintingStyle.stroke;
+
+    canvas.drawRect(
+      Rect.fromLTRB(
+        layout.centerLeft.toDouble(),
+        layout.centerTop.toDouble(),
+        layout.centerRight.toDouble(),
+        layout.centerBottom.toDouble(),
+      ),
+      redPaint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_PreviewGridPainter oldDelegate) =>
+      oldDelegate.divisions != divisions;
 }
 
 class _OverlayHeader extends StatelessWidget {
@@ -143,12 +215,14 @@ class _OverlayHeader extends StatelessWidget {
     required this.isStreaming,
     required this.cameraLabel,
     required this.extraRotationDegrees,
+    required this.gridDivisions,
   });
 
   final bool isInitialized;
   final bool isStreaming;
   final String? cameraLabel;
   final int extraRotationDegrees;
+  final int gridDivisions;
 
   @override
   Widget build(BuildContext context) {
@@ -174,6 +248,11 @@ class _OverlayHeader extends StatelessWidget {
         ),
         if (cameraLabel != null)
           _OverlayPill(background: Colors.black54, label: cameraLabel!),
+        if (gridDivisions > 0)
+          _OverlayPill(
+            background: Colors.black54,
+            label: 'Grid $gridDivisions×$gridDivisions · (0,0) Red',
+          ),
         if (extraRotationDegrees != 0)
           _OverlayPill(
             background: Colors.black54,

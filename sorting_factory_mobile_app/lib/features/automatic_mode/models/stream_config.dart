@@ -36,15 +36,22 @@ class StreamServerConfig {
     this.port = defaultPort,
     this.quality = StreamQualityPreset.medium,
     this.maxFps = defaultMaxFps,
+    this.gridDivisions = defaultGridDivisions,
   });
 
   static const int defaultPort = 8080;
   static const int defaultMaxFps = 30;
+  static const int defaultGridDivisions = 5;
   static const List<int> supportedFpsOptions = [10, 15, 24, 30, 60];
+  static const List<int> supportedGridOptions = [3, 5, 7, 9];
 
   final int port;
   final StreamQualityPreset quality;
   final int maxFps;
+
+  /// Odd number of uniform square cells across the shorter frame side, with
+  /// the center cell `(0, 0)` highlighted in red.
+  final int gridDivisions;
 
   /// Minimum interval between two encoded frames when viewers are connected.
   Duration get minFrameInterval =>

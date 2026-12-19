@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../core/communication/connection_status.dart';
+import '../core/laptop/laptop_protocol.dart';
 import '../core/navigation/app_destination.dart';
 import '../core/navigation/app_page_id.dart';
 import '../features/arm_control/arm_control_page.dart';
+import '../features/automatic_mode/auto_camera_stream_page.dart';
+import '../features/automatic_mode/auto_mode_session_page.dart';
 import '../features/automatic_mode/automatic_mode_page.dart';
 import '../features/home/home_page.dart';
 import '../features/manual_mode/manual_mode_page.dart';
@@ -65,13 +68,61 @@ abstract final class AppDestinations {
     AppDestination(
       id: AppPageId.automaticMode,
       title: 'Automatic Mode',
-      description: 'Stream live camera video over Wi-Fi for AI object classification.',
+      description:
+          'Two-phone AI sorting: grid camera streamer & Shape / Color / Material controller.',
       icon: Icons.auto_awesome_outlined,
       selectedIcon: Icons.auto_awesome_rounded,
       group: DestinationGroup.controlModes,
       showOnHome: true,
       parent: AppPageId.home,
       builder: (_) => const AutomaticModePage(),
+    ),
+    AppDestination(
+      id: AppPageId.autoCameraStream,
+      title: 'Camera Streamer',
+      description:
+          'Stream the square-grid camera feed (red center square) via browser URL.',
+      icon: Icons.videocam_outlined,
+      selectedIcon: Icons.videocam_rounded,
+      group: DestinationGroup.controlModes,
+      parent: AppPageId.automaticMode,
+      builder: (_) => const AutoCameraStreamPage(),
+    ),
+    AppDestination(
+      id: AppPageId.autoShapeMode,
+      title: AutoClassificationMode.shape.title,
+      description: AutoClassificationMode.shape.description,
+      icon: AutoClassificationMode.shape.icon,
+      selectedIcon: AutoClassificationMode.shape.selectedIcon,
+      group: DestinationGroup.controlModes,
+      parent: AppPageId.automaticMode,
+      robotMode: RobotMode.manualSort,
+      builder: (_) =>
+          const AutoModeSessionPage(mode: AutoClassificationMode.shape),
+    ),
+    AppDestination(
+      id: AppPageId.autoColorMode,
+      title: AutoClassificationMode.color.title,
+      description: AutoClassificationMode.color.description,
+      icon: AutoClassificationMode.color.icon,
+      selectedIcon: AutoClassificationMode.color.selectedIcon,
+      group: DestinationGroup.controlModes,
+      parent: AppPageId.automaticMode,
+      robotMode: RobotMode.manualSort,
+      builder: (_) =>
+          const AutoModeSessionPage(mode: AutoClassificationMode.color),
+    ),
+    AppDestination(
+      id: AppPageId.autoMaterialMode,
+      title: AutoClassificationMode.material.title,
+      description: AutoClassificationMode.material.description,
+      icon: AutoClassificationMode.material.icon,
+      selectedIcon: AutoClassificationMode.material.selectedIcon,
+      group: DestinationGroup.controlModes,
+      parent: AppPageId.automaticMode,
+      robotMode: RobotMode.manualSort,
+      builder: (_) =>
+          const AutoModeSessionPage(mode: AutoClassificationMode.material),
     ),
     AppDestination(
       id: AppPageId.settings,
