@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../core/communication/connection_status.dart';
 import '../../core/communication/robot_command.dart';
 import '../../core/laptop/auto_sorting_coordinator.dart';
 import '../../core/laptop/laptop_protocol.dart';
@@ -30,6 +29,12 @@ class AutoModeSessionPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final coordinator = AutoSortingScope.of(context);
     final laptop = LaptopScope.of(context);
+    final requiredEspMode = coordinator.requiredEspMode;
+    final packetHint =
+        coordinator.espProfile ==
+            AutoEspDispatchProfile.nativeAutoWithCoordinates
+        ? 'auto-sorts (<Letter>,<X>,<Y>)'
+        : 'sorts';
 
     return Column(
       children: [
@@ -40,10 +45,10 @@ class AutoModeSessionPage extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
               children: [
                 RobotStatusBanner(
-                  requiredMode: RobotMode.auto,
+                  requiredMode: requiredEspMode,
                   readyMessage:
                       'ESP32 ready to execute ${mode.shortLabel.toLowerCase()} '
-                      'auto-sorts (<Letter>,<X>,<Y>) from the AI laptop.',
+                      '$packetHint from the AI laptop.',
                 ),
                 const SizedBox(height: 10),
                 _LaptopLinkBanner(
@@ -81,7 +86,7 @@ class AutoModeSessionPage extends StatelessWidget {
                   onPressed: () => sendRobotCommand(
                     context,
                     const HomeCommand(),
-                    requiredMode: RobotMode.auto,
+                    requiredMode: requiredEspMode,
                   ),
                   icon: const Icon(Icons.home_rounded),
                   label: const Text('Return arm HOME'),

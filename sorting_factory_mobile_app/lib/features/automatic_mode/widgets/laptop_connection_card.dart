@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../core/communication/connection_status.dart';
+import '../../../core/laptop/auto_sorting_coordinator.dart';
 import '../../../core/laptop/laptop_communication_service.dart';
 import '../../../core/laptop/laptop_protocol.dart';
 import '../../../core/laptop/laptop_scope.dart';
@@ -251,6 +252,9 @@ class LaptopProtocolGuideCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final mono = theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace');
+    final profile = AutoSortingScope.of(context).espProfile;
+    final isAutoXy =
+        profile == AutoEspDispatchProfile.nativeAutoWithCoordinates;
 
     Widget row(String title, String body) => ListTile(
       dense: true,
@@ -268,7 +272,7 @@ class LaptopProtocolGuideCard extends StatelessWidget {
         children: [
           row(
             '1. Phone → ESP32 & Laptop (mode selected)',
-            '• To ESP32 (Bluetooth): A  →  ESP32 replies MODE:AUTO\n'
+            '${isAutoXy ? '• To ESP32 (Bluetooth): A  →  ESP32 replies MODE:AUTO' : '• To ESP32 (Bluetooth): M → 2  →  ESP32 replies MODE:MANUAL_SORT'}\n'
                 '• To Laptop (Wi-Fi): {"type":"select_mode","mode":"shape" | "color" | "material"}',
           ),
           row(
@@ -278,7 +282,7 @@ class LaptopProtocolGuideCard extends StatelessWidget {
           ),
           row(
             '3. Phone → ESP32 & Laptop (sorting started)',
-            '• To ESP32 (Bluetooth): <Letter>,<X>,<Y>  (e.g. R,1,-1 | T,0,2 | Z,-1,0)\n'
+            '${isAutoXy ? '• To ESP32 (Bluetooth): <Letter>,<X>,<Y>  (e.g. R,1,-1 | T,0,2 | Z,-1,0)' : '• To ESP32 (Bluetooth): R / B / G | S / T / C | P / L / Z'}\n'
                 '• To Laptop (Wi-Fi): {"type":"sort_started","mode":"color","code":"R","item":"red","bin":1,"coordinate":{"x":1,"y":-1}}',
           ),
           row(

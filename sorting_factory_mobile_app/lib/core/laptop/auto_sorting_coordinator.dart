@@ -12,6 +12,29 @@ import '../robot/sort_item.dart';
 import 'laptop_communication_service.dart';
 import 'laptop_protocol.dart';
 
+/// Selects how the Monitoring Phone commands the ESP32 during Automatic Mode:
+///  * [legacyManualSort] (`app-release.apk`, `--dart-define=AUTO_ESP_PROTOCOL=legacy`):
+///    switches ESP32 to `MODE_MANUAL_SORT` (`M` -> `2`) and sends single-letter
+///    commands (`R/B/G`, `S/T/C`, `P/L/Z`) compatible with `main.ino`.
+///  * [nativeAutoWithCoordinates] (`app-release2.apk`, default / `auto_xy`):
+///    switches ESP32 to `MODE:AUTO` (`A`) and sends `<Letter>,<X>,<Y>` packets.
+enum AutoEspDispatchProfile {
+  legacyManualSort(RobotMode.manualSort),
+  nativeAutoWithCoordinates(RobotMode.auto);
+
+  const AutoEspDispatchProfile(this.requiredEspMode);
+
+  final RobotMode requiredEspMode;
+
+  static AutoEspDispatchProfile fromEnvironment() {
+    const raw = String.fromEnvironment('AUTO_ESP_PROTOCOL');
+    if (raw == 'legacy') {
+      return AutoEspDispatchProfile.legacyManualSort;
+    }
+    return AutoEspDispatchProfile.nativeAutoWithCoordinates;
+  }
+}
+
 /// High-level phase of the Monitoring Phone's automatic sorting loop.
 enum AutoCyclePhase {
   idle('Idle (Laptop waiting)'),
@@ -86,7 +109,8 @@ class AutoSortingCoordinator extends ChangeNotifier {
   AutoSortingCoordinator({
     required this.espService,
     required this.laptopService,
-  }) {
+    AutoEspDispatchProfile? espProfile,
+  }) : espProfile = espProfile ?? AutoEspDispatchProfile.fromEnvironment() {
     espService.addListener(_onDevicesChanged);
     laptopService.addListener(_onDevicesChanged);
     _laptopSub = laptopService.events.listen(_onLaptopEvent);
@@ -97,6 +121,9 @@ class AutoSortingCoordinator extends ChangeNotifier {
 
   final RobotCommunicationService espService;
   final LaptopCommunicationService laptopService;
+  final AutoEspDispatchProfile espProfile;
+
+  RobotMode get requiredEspMode => espProfile.requiredEspMode;
 
   StreamSubscription<LaptopInboundEvent>? _laptopSub;
   AutoClassificationMode? _activeMode;
@@ -136,7 +163,7 @@ class AutoSortingCoordinator extends ChangeNotifier {
     }
     final espReady =
         espService.isConnected &&
-        espService.robotMode == RobotMode.auto &&
+        espService.robotMode == requiredEspMode &&
         !espService.modeChangePending;
     if (!laptopService.isConnected || !espReady) {
       return AutoCyclePhase.awaitingReady;
@@ -301,13 +328,16 @@ class AutoSortingCoordinator extends ChangeNotifier {
       return;
     }
 
-    // 1. Record classification + coordinate and command ESP32 (`<Letter>,<X>,<Y>`).
+    // 1. Record classification + coordinate and command ESP32 according to profile.
     final coord = result.coordinate ?? const GridCoordinate(x: 0, y: 0);
-    final autoCmd = AutoSortCommand(
-      item: result.item,
-      x: coord.x,
-      y: coord.y,
-    );
+    final RobotCommand espCmd = switch (espProfile) {
+      AutoEspDispatchProfile.legacyManualSort => SortCommand(result.item),
+      AutoEspDispatchProfile.nativeAutoWithCoordinates => AutoSortCommand(
+        item: result.item,
+        x: coord.x,
+        y: coord.y,
+      ),
+    };
     _pushRecord(
       mode: mode,
       result: result,
@@ -315,13 +345,16 @@ class AutoSortingCoordinator extends ChangeNotifier {
     );
     _activeSortingItem = result.item;
     _awaitingEspSortCompletion = true;
+    final coordLabel = result.coordinate != null
+        ? ' at ${result.coordinate!.display}'
+        : '';
     _lastNotice =
-        'Classified ${result.item.label} at ${coord.display} → '
-        'Sent ${SfraProtocol.encode(autoCmd)} (Bin ${result.item.bin})…';
+        'Classified ${result.item.label}$coordLabel → '
+        'Sent ${SfraProtocol.encode(espCmd)} (Bin ${result.item.bin})…';
     _notifySafely();
 
     try {
-      await espService.send(autoCmd);
+      await espService.send(espCmd);
     } on CommunicationException catch (e) {
       _awaitingEspSortCompletion = false;
       _activeSortingItem = null;
@@ -357,9 +390,9 @@ class AutoSortingCoordinator extends ChangeNotifier {
     if (espService.activity == RobotActivity.emergency) {
       return 'ESP32 is in Emergency Stop — clear emergency first.';
     }
-    if (espService.robotMode != RobotMode.auto ||
+    if (espService.robotMode != requiredEspMode ||
         espService.modeChangePending) {
-      return 'ESP32 is still switching to automatic mode — wait a moment.';
+      return 'ESP32 is still switching to ${requiredEspMode.label} — wait a moment.';
     }
     return null;
   }

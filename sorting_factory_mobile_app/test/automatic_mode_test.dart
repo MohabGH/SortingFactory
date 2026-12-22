@@ -16,6 +16,7 @@ import 'package:sorting_factory_mobile_app/core/communication/robot_communicatio
 import 'package:sorting_factory_mobile_app/core/communication/sfra_protocol.dart';
 import 'package:sorting_factory_mobile_app/core/communication/sfra_session.dart';
 import 'package:sorting_factory_mobile_app/core/communication/unconfigured_communication_service.dart';
+import 'package:sorting_factory_mobile_app/core/laptop/auto_sorting_coordinator.dart';
 import 'package:sorting_factory_mobile_app/core/laptop/laptop_communication_service.dart';
 import 'package:sorting_factory_mobile_app/core/laptop/laptop_protocol.dart';
 import 'package:sorting_factory_mobile_app/core/robot/sort_item.dart';
@@ -666,6 +667,7 @@ void main() {
       final camera = FakeCameraFeedSource();
       final tilt = FakeTiltSensorService();
       final server = FakeCameraHttpStreamServer(fakeIp: '192.168.1.45');
+      final encodedGridDivisions = <int>[];
 
       await tester.pumpWidget(
         CommunicationScope(
@@ -680,11 +682,14 @@ void main() {
                   frame, {
                   int quality = 72,
                   int gridDivisions = 5,
-                }) async => FrameJpegEncoder.encodeSync(
-                  frame,
-                  quality: quality,
-                  gridDivisions: gridDivisions,
-                ),
+                }) async {
+                  encodedGridDivisions.add(gridDivisions);
+                  return FrameJpegEncoder.encodeSync(
+                    frame,
+                    quality: quality,
+                    gridDivisions: gridDivisions,
+                  );
+                },
               ),
             ),
           ),
@@ -752,6 +757,37 @@ void main() {
       camera.emitBgraFrame();
       await tester.pump(const Duration(milliseconds: 50));
       expect(server.broadcastedFrames, isNotEmpty);
+      expect(encodedGridDivisions.last, 5);
+
+      // Turn OFF "Send grid to laptop stream": grid stays visible on phone preview,
+      // while frames sent to the laptop have gridDivisions == 0 (clean video)!
+      final sendGridSwitch = find.byKey(
+        const ValueKey('send-grid-to-laptop-switch'),
+      );
+      await tester.scrollUntilVisible(
+        sendGridSwitch,
+        -100,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(sendGridSwitch);
+      await tester.pumpAndSettle();
+      await tester.tap(sendGridSwitch);
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        gridOverlay,
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(gridOverlay, findsOneWidget);
+      expect(find.text('Grid 5×5 · Phone only'), findsOneWidget);
+
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 45)),
+      );
+      camera.emitBgraFrame();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(encodedGridDivisions.last, 0);
 
       // Scroll down to PhoneTiltCard and verify live tilt updates without overflow.
       final tiltCard = find.byKey(const ValueKey('phone-tilt-card'));
@@ -907,6 +943,55 @@ void main() {
         });
         expect(esp.written.last, '0');
         expect(esp.robotMode, RobotMode.standby);
+      },
+    );
+
+    testWidgets(
+      'Slot 1 legacy profile (app-release.apk) uses M -> 2 and single-letter sort commands',
+      (tester) async {
+        final sharedLog = CommunicationLog();
+        final esp = FakeEspRobotService(log: sharedLog);
+        final laptop = FakeLaptopService(log: sharedLog, connected: true);
+
+        await tester.pumpWidget(
+          RobotArmApp(
+            communicationService: esp,
+            laptopService: laptop,
+            autoEspProfile: AutoEspDispatchProfile.legacyManualSort,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final autoCard = find.widgetWithText(FeatureCard, 'Automatic Mode');
+        await tester.scrollUntilVisible(
+          autoCard,
+          100,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(autoCard);
+        await tester.pumpAndSettle();
+
+        final materialCard = find.widgetWithText(FeatureCard, 'Material Mode');
+        await tester.scrollUntilVisible(
+          materialCard,
+          120,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.ensureVisible(materialCard);
+        await tester.pumpAndSettle();
+        await tester.tap(materialCard);
+        await tester.pumpAndSettle();
+
+        expect(esp.robotMode, RobotMode.manualSort);
+        expect(esp.written, ['M', '2']);
+
+        esp.written.clear();
+        laptop.receiveFromLaptop(
+          '{"type":"classification","item":"Metal","x":1,"y":-2}',
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(esp.written, ['Z']);
       },
     );
   });

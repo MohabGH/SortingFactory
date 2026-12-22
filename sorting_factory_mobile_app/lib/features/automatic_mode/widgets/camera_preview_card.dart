@@ -15,6 +15,7 @@ class CameraPreviewCard extends StatelessWidget {
     required this.isStreaming,
     required this.extraRotationDegrees,
     required this.gridDivisions,
+    this.sendGridToLaptop = true,
     required this.onRetry,
     required this.onRotate,
     this.onToggleGrid,
@@ -26,6 +27,7 @@ class CameraPreviewCard extends StatelessWidget {
   final bool isStreaming;
   final int extraRotationDegrees;
   final int gridDivisions;
+  final bool sendGridToLaptop;
   final VoidCallback onRetry;
   final VoidCallback onRotate;
   final VoidCallback? onToggleGrid;
@@ -62,6 +64,7 @@ class CameraPreviewCard extends StatelessWidget {
                         cameraLabel: camera.activeCameraLabel,
                         extraRotationDegrees: extraRotationDegrees,
                         gridDivisions: gridDivisions,
+                        sendGridToLaptop: sendGridToLaptop,
                         tiltSensor: tiltSensor,
                         tiltReading: tiltReading,
                       ),
@@ -230,6 +233,7 @@ class _OverlayHeader extends StatelessWidget {
     required this.cameraLabel,
     required this.extraRotationDegrees,
     required this.gridDivisions,
+    required this.sendGridToLaptop,
     this.tiltSensor,
     this.tiltReading,
   });
@@ -239,6 +243,7 @@ class _OverlayHeader extends StatelessWidget {
   final String? cameraLabel;
   final int extraRotationDegrees;
   final int gridDivisions;
+  final bool sendGridToLaptop;
   final TiltSensorService? tiltSensor;
   final TiltReading? tiltReading;
 
@@ -268,9 +273,11 @@ class _OverlayHeader extends StatelessWidget {
           _OverlayPill(background: Colors.black54, label: cameraLabel!),
         _OverlayPill(
           background: Colors.black54,
-          label: gridDivisions > 0
-              ? 'Grid $gridDivisions×$gridDivisions · (0,0) Red'
-              : 'Grid off',
+          label: gridDivisions <= 0
+              ? 'Grid off'
+              : (sendGridToLaptop
+                    ? 'Grid $gridDivisions×$gridDivisions · (0,0) Red'
+                    : 'Grid $gridDivisions×$gridDivisions · Phone only'),
         ),
         if (tiltSensor != null)
           ListenableBuilder(

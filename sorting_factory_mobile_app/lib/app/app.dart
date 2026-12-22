@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/communication/communication_scope.dart';
+import '../core/communication/connection_status.dart';
 import '../core/communication/robot_communication_service.dart';
 import '../core/communication/robot_mode_synchronizer.dart';
 import '../core/communication/unconfigured_communication_service.dart';
@@ -25,6 +26,7 @@ class RobotArmApp extends StatefulWidget {
     super.key,
     this.communicationService,
     this.laptopService,
+    this.autoEspProfile,
   });
 
   /// Transport used to talk to the ESP32 microcontroller.
@@ -32,6 +34,10 @@ class RobotArmApp extends StatefulWidget {
 
   /// Wi-Fi transport used by the Monitoring Phone to talk to the AI Laptop.
   final LaptopCommunicationService? laptopService;
+
+  /// Optional override for how Automatic Mode commands the ESP32 (Slot 1 legacy
+  /// manual-sort vs Slot 2 native `A` + `<Letter>,<X>,<Y>`).
+  final AutoEspDispatchProfile? autoEspProfile;
 
   @override
   State<RobotArmApp> createState() => _RobotArmAppState();
@@ -50,6 +56,7 @@ class _RobotArmAppState extends State<RobotArmApp> {
   late final AutoSortingCoordinator _autoCoordinator = AutoSortingCoordinator(
     espService: _communication,
     laptopService: _laptop,
+    espProfile: widget.autoEspProfile,
   );
 
   bool _inRobotFlow = false;
@@ -69,7 +76,10 @@ class _RobotArmAppState extends State<RobotArmApp> {
 
     if (destination.robotMode != null) {
       _inRobotFlow = true;
-      _modeSync.target = destination.robotMode;
+      final effectiveMode = destination.robotMode == RobotMode.auto
+          ? _autoCoordinator.requiredEspMode
+          : destination.robotMode;
+      _modeSync.target = effectiveMode;
     } else if (destination.id == AppPageId.home ||
         destination.id == AppPageId.automaticMode ||
         destination.id == AppPageId.autoCameraStream) {

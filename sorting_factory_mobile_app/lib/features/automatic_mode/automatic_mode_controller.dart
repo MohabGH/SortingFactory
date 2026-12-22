@@ -100,6 +100,7 @@ class AutomaticModeController extends ChangeNotifier {
       quality: quality,
       maxFps: _config.maxFps,
       gridDivisions: _config.gridDivisions,
+      sendGridToLaptop: _config.sendGridToLaptop,
     );
     _notifySafely();
     await camera.setResolution(quality.resolution);
@@ -113,6 +114,7 @@ class AutomaticModeController extends ChangeNotifier {
       quality: _config.quality,
       maxFps: maxFps,
       gridDivisions: _config.gridDivisions,
+      sendGridToLaptop: _config.sendGridToLaptop,
     );
     _notifySafely();
   }
@@ -132,6 +134,21 @@ class AutomaticModeController extends ChangeNotifier {
       quality: _config.quality,
       maxFps: _config.maxFps,
       gridDivisions: normalized,
+      sendGridToLaptop: _config.sendGridToLaptop,
+    );
+    _notifySafely();
+  }
+
+  /// Controls whether the coordinate grid is burned into the JPEG frames sent
+  /// to the laptop (`true`) or shown only on the phone's local preview (`false`).
+  void updateSendGridToLaptop(bool sendToLaptop) {
+    if (_config.sendGridToLaptop == sendToLaptop) return;
+    _config = StreamServerConfig(
+      port: _config.port,
+      quality: _config.quality,
+      maxFps: _config.maxFps,
+      gridDivisions: _config.gridDivisions,
+      sendGridToLaptop: sendToLaptop,
     );
     _notifySafely();
   }
@@ -315,7 +332,7 @@ class AutomaticModeController extends ChangeNotifier {
             );
 
       final quality = _config.quality.jpegQuality;
-      final gridDivisions = _config.gridDivisions;
+      final gridDivisions = _config.streamedGridDivisions;
       final encoded = _customEncoder != null
           ? await _customEncoder(
               orientedInput,

@@ -13,6 +13,7 @@ class BrowserStreamCard extends StatelessWidget {
     required this.quality,
     required this.maxFps,
     required this.gridDivisions,
+    required this.sendGridToLaptop,
     required this.serverState,
     required this.browserUrl,
     required this.mjpegStreamUrl,
@@ -20,6 +21,7 @@ class BrowserStreamCard extends StatelessWidget {
     required this.onQualityChanged,
     required this.onMaxFpsChanged,
     required this.onGridDivisionsChanged,
+    required this.onSendGridToLaptopChanged,
     required this.onStartPressed,
     required this.onStopPressed,
   });
@@ -29,6 +31,7 @@ class BrowserStreamCard extends StatelessWidget {
   final StreamQualityPreset quality;
   final int maxFps;
   final int gridDivisions;
+  final bool sendGridToLaptop;
   final StreamServerState serverState;
   final String? browserUrl;
   final String? mjpegStreamUrl;
@@ -36,6 +39,7 @@ class BrowserStreamCard extends StatelessWidget {
   final ValueChanged<StreamQualityPreset> onQualityChanged;
   final ValueChanged<int> onMaxFpsChanged;
   final ValueChanged<int> onGridDivisionsChanged;
+  final ValueChanged<bool> onSendGridToLaptopChanged;
   final VoidCallback onStartPressed;
   final VoidCallback onStopPressed;
 
@@ -123,6 +127,37 @@ class BrowserStreamCard extends StatelessWidget {
                       if (val != null) onGridDivisionsChanged(val);
                     },
                   ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest
+                      .withValues(alpha: 0.55),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: SwitchListTile(
+                  key: const ValueKey('send-grid-to-laptop-switch'),
+                  dense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                  title: const Text(
+                    'Send grid to laptop stream',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    gridDivisions <= 0
+                        ? 'Grid is disabled'
+                        : (sendGridToLaptop
+                              ? 'Shown on phone & sent on laptop stream'
+                              : 'Phone preview only · clean stream sent to laptop'),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  value: gridDivisions > 0 && sendGridToLaptop,
+                  onChanged: gridDivisions > 0
+                      ? onSendGridToLaptopChanged
+                      : null,
                 ),
               ),
               const SizedBox(height: 12),

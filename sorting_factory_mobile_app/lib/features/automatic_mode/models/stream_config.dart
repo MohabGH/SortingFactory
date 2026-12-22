@@ -37,6 +37,7 @@ class StreamServerConfig {
     this.quality = StreamQualityPreset.medium,
     this.maxFps = defaultMaxFps,
     this.gridDivisions = defaultGridDivisions,
+    this.sendGridToLaptop = true,
   });
 
   static const int defaultPort = 8080;
@@ -55,7 +56,17 @@ class StreamServerConfig {
   /// highlighted in red.
   final int gridDivisions;
 
+  /// When `false` and [isGridEnabled] is `true`, the grid and red center square
+  /// remain visible on the phone preview for alignment, while clean un-annotated
+  /// video frames are sent to the AI laptop.
+  final bool sendGridToLaptop;
+
   bool get isGridEnabled => gridDivisions > 0;
+
+  /// Grid divisions burned onto outgoing JPEG frames sent to the laptop (`0`
+  /// when the grid is disabled OR kept phone-only).
+  int get streamedGridDivisions =>
+      (isGridEnabled && sendGridToLaptop) ? gridDivisions : disabledGridDivisions;
 
   /// Minimum interval between two encoded frames when viewers are connected.
   Duration get minFrameInterval =>

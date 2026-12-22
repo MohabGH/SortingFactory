@@ -87,6 +87,7 @@ class _AutoCameraStreamPageState extends State<AutoCameraStreamPage>
       quality: _controller.config.quality,
       maxFps: _controller.config.maxFps,
       gridDivisions: _controller.config.gridDivisions,
+      sendGridToLaptop: _controller.config.sendGridToLaptop,
     );
     unawaited(_controller.startServer(serverConfig));
   }
@@ -115,6 +116,7 @@ class _AutoCameraStreamPageState extends State<AutoCameraStreamPage>
                 quality: config.quality,
                 maxFps: config.maxFps,
                 gridDivisions: config.gridDivisions,
+                sendGridToLaptop: config.sendGridToLaptop,
                 serverState: _controller.serverState,
                 browserUrl: _controller.browserUrl,
                 mjpegStreamUrl: _controller.mjpegStreamUrl,
@@ -122,6 +124,7 @@ class _AutoCameraStreamPageState extends State<AutoCameraStreamPage>
                 onQualityChanged: (q) => unawaited(_controller.updateQuality(q)),
                 onMaxFpsChanged: _controller.updateMaxFps,
                 onGridDivisionsChanged: _controller.updateGridDivisions,
+                onSendGridToLaptopChanged: _controller.updateSendGridToLaptop,
                 onStartPressed: _startServer,
                 onStopPressed: _stopServer,
               ),
@@ -131,6 +134,7 @@ class _AutoCameraStreamPageState extends State<AutoCameraStreamPage>
                 isStreaming: _controller.isRunning,
                 extraRotationDegrees: _controller.extraRotationDegrees,
                 gridDivisions: config.gridDivisions,
+                sendGridToLaptop: config.sendGridToLaptop,
                 tiltSensor: _controller.tilt,
                 onRetry: () => unawaited(_controller.initializeCamera()),
                 onRotate: _controller.rotateQuarterTurn,
