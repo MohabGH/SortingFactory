@@ -40,11 +40,13 @@ class ConnectionStatusChip extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (status.isBusy)
-                SizedBox.square(
-                  dimension: 14,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: color,
+                RepaintBoundary(
+                  child: SizedBox.square(
+                    dimension: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: color,
+                    ),
                   ),
                 )
               else

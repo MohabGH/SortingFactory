@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/navigation/app_destination.dart';
 import '../core/navigation/app_page_id.dart';
 import '../core/navigation/navigation_scope.dart';
 import '../shared/widgets/connection_status_chip.dart';
@@ -65,6 +66,11 @@ class _AppShellState extends State<AppShell> {
   Widget build(BuildContext context) {
     final currentPage = NavigationScope.of(context).current;
     final destination = AppDestinations.byId(currentPage);
+    // Built outside LayoutBuilder so soft-keyboard resize frames reuse the
+    // exact same widget instance and skip rebuilding the active page.
+    final pageViewport = Expanded(
+      child: _PageViewport(destination: destination),
+    );
 
     return ValueListenableBuilder<bool>(
       valueListenable: _dockExpanded,
@@ -90,36 +96,34 @@ class _AppShellState extends State<AppShell> {
         body: LayoutBuilder(
           builder: (context, constraints) => Column(
             children: [
-              Expanded(
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 250),
-                  switchInCurve: Curves.easeOutCubic,
-                  switchOutCurve: Curves.easeInCubic,
-                  transitionBuilder: (child, animation) => FadeTransition(
-                    opacity: animation,
-                    child: SlideTransition(
-                      position: Tween<Offset>(
-                        begin: const Offset(0, 0.02),
-                        end: Offset.zero,
-                      ).animate(animation),
-                      child: child,
-                    ),
-                  ),
-                  child: KeyedSubtree(
-                    key: ValueKey<AppPageId>(destination.id),
-                    child: destination.builder(context),
-                  ),
+              pageViewport,
+              RepaintBoundary(
+                child: CommandDock(
+                  expanded: _dockExpanded,
+                  // Never let the dock take more than ~55 % of the body, so
+                  // the page stays usable even with the keyboard open.
+                  maxHeight: constraints.maxHeight * 0.55,
                 ),
-              ),
-              CommandDock(
-                expanded: _dockExpanded,
-                // Never let the dock take more than ~55 % of the body, so
-                // the page stays usable even with the keyboard open.
-                maxHeight: constraints.maxHeight * 0.55,
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _PageViewport extends StatelessWidget {
+  const _PageViewport({required this.destination});
+
+  final AppDestination destination;
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: KeyedSubtree(
+        key: ValueKey<AppPageId>(destination.id),
+        child: destination.builder(context),
       ),
     );
   }

@@ -44,6 +44,7 @@ class _CommandDockState extends State<CommandDock> {
   double _preferredLogHeight = 220;
   int _seenTotal = 0;
   bool _sending = false;
+  bool _dragging = false;
   LogSource _targetPeer = LogSource.esp32;
 
   bool get _expanded => widget.expanded.value;
@@ -60,6 +61,10 @@ class _CommandDockState extends State<CommandDock> {
 
   void _toggle() => widget.expanded.value = !_expanded;
 
+  void _onDragStart(DragStartDetails _) {
+    if (!_dragging) setState(() => _dragging = true);
+  }
+
   void _onDragUpdate(DragUpdateDetails details) {
     final dy = details.primaryDelta ?? 0;
     if (!_expanded) {
@@ -75,9 +80,14 @@ class _CommandDockState extends State<CommandDock> {
   }
 
   void _onDragEnd(DragEndDetails details) {
+    if (_dragging) setState(() => _dragging = false);
     if (_expanded && (details.primaryVelocity ?? 0) > 600) {
       widget.expanded.value = false;
     }
+  }
+
+  void _onDragCancel() {
+    if (_dragging) setState(() => _dragging = false);
   }
 
   Future<void> _submit() async {
@@ -192,8 +202,10 @@ class _CommandDockState extends State<CommandDock> {
                     if (expanded) _seenTotal = log.totalCount;
                     return GestureDetector(
                       behavior: HitTestBehavior.opaque,
+                      onVerticalDragStart: _onDragStart,
                       onVerticalDragUpdate: _onDragUpdate,
                       onVerticalDragEnd: _onDragEnd,
+                      onVerticalDragCancel: _onDragCancel,
                       child: _DockBar(
                         height: _barHeight,
                         expanded: expanded,
@@ -212,7 +224,9 @@ class _CommandDockState extends State<CommandDock> {
                   },
                 ),
                 AnimatedSize(
-                  duration: const Duration(milliseconds: 220),
+                  duration: _dragging
+                      ? Duration.zero
+                      : const Duration(milliseconds: 180),
                   curve: Curves.easeOutCubic,
                   alignment: Alignment.topCenter,
                   child: expanded
@@ -502,9 +516,14 @@ class _ActivityPill extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (activity.isBusy)
-            SizedBox.square(
-              dimension: 10,
-              child: CircularProgressIndicator(strokeWidth: 1.5, color: color),
+            RepaintBoundary(
+              child: SizedBox.square(
+                dimension: 10,
+                child: CircularProgressIndicator(
+                  strokeWidth: 1.5,
+                  color: color,
+                ),
+              ),
             )
           else
             Icon(Icons.circle, size: 8, color: color),
@@ -557,15 +576,14 @@ class _ConsoleLog extends StatelessWidget {
                 ),
               );
             }
-            // Reversed so the newest line stays pinned to the bottom.
-            return SelectionArea(
-              child: ListView.builder(
-                reverse: true,
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                itemCount: entries.length,
-                itemBuilder: (context, index) =>
-                    _ConsoleLine(entry: entries[entries.length - 1 - index]),
-              ),
+            // Reversed so the newest line stays pinned to the bottom without
+            // expensive SelectionArea geometry registration on 500 live items.
+            return ListView.builder(
+              reverse: true,
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              itemCount: entries.length,
+              itemBuilder: (context, index) =>
+                  _ConsoleLine(entry: entries[entries.length - 1 - index]),
             );
           },
         ),
@@ -693,6 +711,11 @@ class _ConsoleInput extends StatelessWidget {
     required this.onSubmit,
   });
 
+  static final TextInputFormatter _printableAsciiFormatter =
+      FilteringTextInputFormatter.allow(RegExp(r'[ -~]'));
+  static final TextInputFormatter _lengthFormatter =
+      LengthLimitingTextInputFormatter(300);
+
   final TextEditingController controller;
   final FocusNode focusNode;
   final LogSource targetPeer;
@@ -739,8 +762,8 @@ class _ConsoleInput extends StatelessWidget {
                   onSubmitted: (_) => onSubmit(),
                   inputFormatters: [
                     // Printable ASCII covers both ESP32 commands and Laptop JSON.
-                    FilteringTextInputFormatter.allow(RegExp(r'[ -~]')),
-                    LengthLimitingTextInputFormatter(300),
+                    _printableAsciiFormatter,
+                    _lengthFormatter,
                   ],
                   style: _ConsoleLine.mono(
                     Theme.of(context),

@@ -18,7 +18,7 @@ enum SortCategory {
 /// |-----|-----------|--------------|-------------|
 /// | 1   | Red `R`   | Square `S`   | Paper `P`   |
 /// | 2   | Blue `B`  | Triangle `T` | Plastic `L` |
-/// | 3   | Green `G` | Circle `C`   | Glass `Z`   |
+/// | 3   | Green `G` | Circle `C`   | Metal `Z`   |
 enum SortItem {
   red('Red', 'R', 1, SortCategory.color),
   blue('Blue', 'B', 2, SortCategory.color),
@@ -28,7 +28,7 @@ enum SortItem {
   circle('Circle', 'C', 3, SortCategory.shape),
   paper('Paper', 'P', 1, SortCategory.material),
   plastic('Plastic', 'L', 2, SortCategory.material),
-  glass('Glass', 'Z', 3, SortCategory.material);
+  metal('Metal', 'Z', 3, SortCategory.material);
 
   const SortItem(this.label, this.code, this.bin, this.category);
 

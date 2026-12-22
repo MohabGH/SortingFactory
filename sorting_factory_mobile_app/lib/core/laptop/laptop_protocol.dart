@@ -30,7 +30,7 @@ enum AutoClassificationMode {
     wireKey: 'material',
     title: 'Material Mode',
     shortLabel: 'Material',
-    description: 'AI classifies Paper (Bin 1), Plastic (Bin 2) or Glass (Bin 3).',
+    description: 'AI classifies Paper (Bin 1), Plastic (Bin 2) or Metal (Bin 3).',
     category: SortCategory.material,
     icon: Icons.recycling_outlined,
     selectedIcon: Icons.recycling_rounded,
@@ -424,7 +424,14 @@ abstract final class LaptopProtocol {
       'circle' || 'round' => SortItem.circle,
       'paper' || 'cardboard' => SortItem.paper,
       'plastic' => SortItem.plastic,
-      'glass' => SortItem.glass,
+      'metal' ||
+      'metallic' ||
+      'steel' ||
+      'aluminum' ||
+      'aluminium' ||
+      'iron' ||
+      'tin' ||
+      'can' => SortItem.metal,
       _ => null,
     };
   }

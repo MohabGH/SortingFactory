@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:isolate';
 
 import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 import 'frame_jpeg_encoder.dart';
 
@@ -14,22 +17,30 @@ import 'frame_jpeg_encoder.dart';
 class FrameEncoderPool {
   FrameEncoderPool({this.workerCount = 2}) : assert(workerCount >= 1);
 
+  static const MethodChannel _nativeChannel = MethodChannel(
+    'com.example.sorting_factory_mobile_app/jpeg_encoder/methods',
+  );
+
   final int workerCount;
   final List<_EncoderWorkerHandle> _workers = [];
   Future<void>? _starting;
   int _nextWorker = 0;
+  bool _nativeSupported = !kIsWeb && Platform.isAndroid;
+  int _nativeInFlight = 0;
   bool _disposed = false;
 
-  /// Number of frames currently encoding across all workers.
-  int get inFlightCount => _workers.fold(0, (sum, w) => sum + w.inFlight);
+  /// Number of frames currently encoding across native & isolate workers.
+  int get inFlightCount =>
+      _nativeInFlight + _workers.fold(0, (sum, w) => sum + w.inFlight);
 
-  /// True when at least one persistent worker is free to accept a frame now.
-  bool get hasIdleWorker =>
-      _workers.isEmpty || _workers.any((w) => w.inFlight == 0);
+  /// True when at least one worker slot is free to accept a frame now.
+  bool get hasIdleWorker => inFlightCount < workerCount;
 
-  /// Spawns the persistent worker isolates if not already running.
+  /// Warms up persistent Dart worker isolates only when native Android SIMD
+  /// `YuvImage` encoding is unavailable (avoiding spawning 2 unused isolates
+  /// on Android devices).
   Future<void> ensureStarted() async {
-    if (_disposed || _workers.isNotEmpty) return;
+    if (_disposed || _nativeSupported || _workers.isNotEmpty) return;
     final existing = _starting;
     if (existing != null) {
       await existing;
@@ -58,8 +69,8 @@ class FrameEncoderPool {
     _workers.addAll(spawned);
   }
 
-  /// Dispatches [frame] to an idle worker (or round-robin fallback) using
-  /// zero-copy transferable byte buffers.
+  /// Encodes [frame] using Android's native C++/SIMD `libjpeg-turbo` encoder
+  /// when available, falling back seamlessly to persistent Dart isolates.
   Future<EncodedJpegFrame> encode(
     RawCameraFrame frame, {
     int quality = 72,
@@ -68,8 +79,18 @@ class FrameEncoderPool {
     if (_disposed) {
       throw StateError('FrameEncoderPool has been disposed.');
     }
+
+    if (_nativeSupported && _canUseNativeYuvEncoder(frame)) {
+      final nativeResult = await _tryEncodeNativeYuv(
+        frame,
+        quality: quality,
+        gridDivisions: gridDivisions,
+      );
+      if (nativeResult != null) return nativeResult;
+    }
+
     if (_workers.isEmpty) {
-      await ensureStarted();
+      await _ensureDartWorkersStarted();
     }
     if (_disposed || _workers.isEmpty) {
       throw StateError('FrameEncoderPool could not start workers.');
@@ -77,6 +98,83 @@ class FrameEncoderPool {
 
     final worker = _pickWorker();
     return worker.encode(frame, quality: quality, gridDivisions: gridDivisions);
+  }
+
+  bool _canUseNativeYuvEncoder(RawCameraFrame frame) {
+    if (frame.width <= 0 ||
+        frame.height <= 0 ||
+        frame.width.isOdd ||
+        frame.height.isOdd ||
+        frame.planes.isEmpty) {
+      return false;
+    }
+    return frame.formatGroup == ImageFormatGroup.yuv420 ||
+        frame.formatGroup == ImageFormatGroup.nv21;
+  }
+
+  Future<EncodedJpegFrame?> _tryEncodeNativeYuv(
+    RawCameraFrame frame, {
+    required int quality,
+    required int gridDivisions,
+  }) async {
+    _nativeInFlight++;
+    try {
+      final isNv21 =
+          frame.formatGroup == ImageFormatGroup.nv21 ||
+          frame.planes.length == 1;
+      final yPlane = frame.planes[0];
+      final uPlane = frame.planes.length >= 3 ? frame.planes[1] : null;
+      final vPlane = frame.planes.length >= 3 ? frame.planes[2] : null;
+
+      final response = await _nativeChannel
+          .invokeMethod<Map<Object?, Object?>>('encodeYuv', {
+            'width': frame.width,
+            'height': frame.height,
+            'rotation': frame.rotationDegrees,
+            'quality': quality,
+            'gridDivisions': gridDivisions,
+            'isNv21': isNv21,
+            'yBytes': yPlane.bytes,
+            'yRowStride': yPlane.bytesPerRow,
+            'yPixelStride': yPlane.bytesPerPixel ?? 1,
+            if (uPlane != null) 'uBytes': uPlane.bytes,
+            if (uPlane != null) 'uRowStride': uPlane.bytesPerRow,
+            if (uPlane != null) 'uPixelStride': uPlane.bytesPerPixel ?? 1,
+            if (vPlane != null) 'vBytes': vPlane.bytes,
+            if (vPlane != null) 'vRowStride': vPlane.bytesPerRow,
+            if (vPlane != null) 'vPixelStride': vPlane.bytesPerPixel ?? 1,
+          });
+      if (response == null) return null;
+      final bytes = response['bytes'] as Uint8List?;
+      final width = response['width'] as int?;
+      final height = response['height'] as int?;
+      if (bytes == null || width == null || height == null) return null;
+      return EncodedJpegFrame(bytes: bytes, width: width, height: height);
+    } on MissingPluginException {
+      _nativeSupported = false;
+      return null;
+    } on PlatformException {
+      _nativeSupported = false;
+      return null;
+    } finally {
+      if (_nativeInFlight > 0) _nativeInFlight--;
+    }
+  }
+
+  Future<void> _ensureDartWorkersStarted() async {
+    if (_disposed || _workers.isNotEmpty) return;
+    final existing = _starting;
+    if (existing != null) {
+      await existing;
+      return;
+    }
+    final future = _spawnAll();
+    _starting = future;
+    try {
+      await future;
+    } finally {
+      _starting = null;
+    }
   }
 
   _EncoderWorkerHandle _pickWorker() {

@@ -26,9 +26,45 @@ import 'package:sorting_factory_mobile_app/features/automatic_mode/encoding/grid
 import 'package:sorting_factory_mobile_app/features/automatic_mode/models/stream_config.dart';
 import 'package:sorting_factory_mobile_app/features/automatic_mode/services/camera_feed_source.dart';
 import 'package:sorting_factory_mobile_app/features/automatic_mode/services/camera_http_stream_server.dart';
+import 'package:sorting_factory_mobile_app/features/automatic_mode/services/tilt_sensor_service.dart';
 import 'package:sorting_factory_mobile_app/shared/widgets/feature_card.dart';
 
 class _DirectHttpOverrides extends HttpOverrides {}
+
+class FakeTiltSensorService extends TiltSensorService {
+  FakeTiltSensorService({
+    TiltReading? initial = const TiltReading.flat(),
+    this.available = true,
+  }) : _reading = initial;
+
+  TiltReading? _reading;
+  bool available;
+  bool _listening = false;
+
+  @override
+  TiltReading? get reading => _reading;
+
+  @override
+  bool get isAvailable => available;
+
+  @override
+  bool get isListening => _listening;
+
+  @override
+  void start() {
+    _listening = true;
+  }
+
+  @override
+  void stop() {
+    _listening = false;
+  }
+
+  void emitGravity(double x, double y, double z) {
+    _reading = TiltReading.fromGravity(x: x, y: y, z: z);
+    notifyListeners();
+  }
+}
 
 class FakeCameraFeedSource extends CameraFeedSource {
   FakeCameraFeedSource({this.available = true, this.cameraCount = 2});
@@ -39,6 +75,7 @@ class FakeCameraFeedSource extends CameraFeedSource {
   bool _initialized = false;
   bool _torch = false;
   RawFrameCallback? _onFrame;
+  bool Function()? _shouldCaptureFrame;
   ResolutionPreset lastResolution = ResolutionPreset.medium;
 
   @override
@@ -95,14 +132,19 @@ class FakeCameraFeedSource extends CameraFeedSource {
   }
 
   @override
-  Future<void> startFrameStream(RawFrameCallback onFrame) async {
+  Future<void> startFrameStream(
+    RawFrameCallback onFrame, {
+    bool Function()? shouldCaptureFrame,
+  }) async {
     _onFrame = onFrame;
+    _shouldCaptureFrame = shouldCaptureFrame;
     notifyListeners();
   }
 
   @override
   Future<void> stopFrameStream() async {
     _onFrame = null;
+    _shouldCaptureFrame = null;
     notifyListeners();
   }
 
@@ -116,6 +158,8 @@ class FakeCameraFeedSource extends CameraFeedSource {
   void emitBgraFrame({int width = 24, int height = 18}) {
     final callback = _onFrame;
     if (callback == null) return;
+    final gate = _shouldCaptureFrame;
+    if (gate != null && !gate()) return;
     final bytes = Uint8List(width * height * 4);
     for (var i = 0; i < bytes.length; i += 4) {
       bytes[i] = 40;
@@ -403,6 +447,51 @@ void main() {
       expect(insidePx.r, lessThan(30));
       expect(insidePx.g, lessThan(30));
       expect(insidePx.b, lessThan(30));
+
+      // Disabling the grid (gridDivisions: 0) leaves the entire frame clean with no lines.
+      final cleanEncoded = FrameJpegEncoder.encodeSync(
+        RawCameraFrame(
+          width: w,
+          height: h,
+          formatGroup: ImageFormatGroup.bgra8888,
+          planes: [RawFramePlane(bytes: darkBgra, bytesPerRow: w * 4)],
+        ),
+        quality: 92,
+        gridDivisions: 0,
+      );
+      final cleanDecoded = img.decodeJpg(cleanEncoded.bytes)!;
+      final cleanBorderPx = cleanDecoded.getPixel(
+        (layout.centerLeft + layout.centerRight) ~/ 2,
+        layout.centerTop,
+      );
+      expect(cleanBorderPx.r, lessThan(30));
+      expect(cleanBorderPx.g, lessThan(30));
+      expect(cleanBorderPx.b, lessThan(30));
+    });
+
+    test('TiltReading computes angle from horizontal table plane accurately', () {
+      // Screen-up parallel to table -> 0.0°
+      final flatUp = TiltReading.fromGravity(x: 0, y: 0, z: 9.81);
+      expect(flatUp.tiltDegrees, closeTo(0.0, 0.01));
+      expect(flatUp.isParallel, isTrue);
+      expect(flatUp.status, TiltAlignmentStatus.parallel);
+
+      // Screen-down parallel to table -> 0.0°
+      final flatDown = TiltReading.fromGravity(x: 0, y: 0, z: -9.81);
+      expect(flatDown.tiltDegrees, closeTo(0.0, 0.01));
+      expect(flatDown.isParallel, isTrue);
+
+      // 45° forward tilt -> 45.0°
+      final tilted45 = TiltReading.fromGravity(x: 0, y: 6.93, z: 6.93);
+      expect(tilted45.tiltDegrees, closeTo(45.0, 0.1));
+      expect(tilted45.pitchDegrees, closeTo(45.0, 0.1));
+      expect(tilted45.isParallel, isFalse);
+      expect(tilted45.status, TiltAlignmentStatus.tilted);
+
+      // Vertical upright -> 90.0°
+      final vertical = TiltReading.fromGravity(x: 9.81, y: 0, z: 0);
+      expect(vertical.tiltDegrees, closeTo(90.0, 0.01));
+      expect(vertical.rollDegrees, closeTo(90.0, 0.01));
     });
 
     test('rotates 0/90/180/270 in single pass and encodes via persistent pool', () async {
@@ -459,6 +548,15 @@ void main() {
       final textRes = (parsedText as LaptopClassificationEvent).result;
       expect(textRes.item, SortItem.red);
       expect(textRes.coordinate, const GridCoordinate(x: -1, y: 2));
+
+      final parsedMetal = LaptopProtocol.parseInbound(
+        '{"type":"classification","item":"Metal","x":0,"y":0,"confidence":0.91}',
+      );
+      expect(parsedMetal, isA<LaptopClassificationEvent>());
+      final metalRes = (parsedMetal as LaptopClassificationEvent).result;
+      expect(metalRes.item, SortItem.metal);
+      expect(metalRes.item.code, 'Z');
+      expect(metalRes.item.bin, 3);
     });
 
     test('streams bidirectional control signals over loopback WebSocket into shared log', () async {
@@ -556,7 +654,7 @@ void main() {
   });
 
   group('Two-phone Automatic Mode UI & end-to-end handshake', () {
-    testWidgets('Phone 1 Camera Streamer serves grid stream and fits narrow 320px screens', (
+    testWidgets('Phone 1 Camera Streamer toggles grid off/on, shows live tilt angle, and fits narrow 320px screens', (
       tester,
     ) async {
       addTearDown(tester.view.reset);
@@ -564,6 +662,7 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
 
       final camera = FakeCameraFeedSource();
+      final tilt = FakeTiltSensorService();
       final server = FakeCameraHttpStreamServer(fakeIp: '192.168.1.45');
 
       await tester.pumpWidget(
@@ -573,6 +672,7 @@ void main() {
             home: Scaffold(
               body: AutoCameraStreamPage(
                 cameraSource: camera,
+                tiltSensor: tilt,
                 serverFactory: () => server,
                 frameEncoder: (
                   frame, {
@@ -590,12 +690,52 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(
-        find.byKey(const ValueKey('camera-grid-overlay')),
-        findsOneWidget,
+
+      final gridOverlay = find.byKey(const ValueKey('camera-grid-overlay'));
+      await tester.scrollUntilVisible(
+        gridOverlay,
+        100,
+        scrollable: find.byType(Scrollable).first,
       );
+      expect(gridOverlay, findsOneWidget);
+      expect(find.text('Tilt 0.0° · LEVEL'), findsOneWidget);
+
+      // Toggle the grid off from the camera toolbar -> overlay disappears.
+      final toggleGridBtn = find.byKey(const ValueKey('toggle-grid-button'));
+      await tester.ensureVisible(toggleGridBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(toggleGridBtn);
+      await tester.pumpAndSettle();
+      expect(gridOverlay, findsNothing);
+      expect(find.text('Grid off'), findsOneWidget);
+
+      // Scroll up to BrowserStreamCard and verify dropdown synced to 0 (Off).
+      final gridDropdown = find.byKey(const ValueKey('stream-grid-dropdown'));
+      await tester.scrollUntilVisible(
+        gridDropdown,
+        -100,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(tester.widget<DropdownButton<int>>(gridDropdown).value, 0);
+
+      // Scroll back to camera toolbar and toggle grid back on -> restores 5x5 grid.
+      await tester.scrollUntilVisible(
+        toggleGridBtn,
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(toggleGridBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(toggleGridBtn);
+      await tester.pumpAndSettle();
+      expect(gridOverlay, findsOneWidget);
 
       final startBtn = find.byKey(const ValueKey('start-stream-button'));
+      await tester.scrollUntilVisible(
+        startBtn,
+        -100,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.ensureVisible(startBtn);
       await tester.pumpAndSettle();
       await tester.tap(startBtn);
@@ -610,6 +750,20 @@ void main() {
       camera.emitBgraFrame();
       await tester.pump(const Duration(milliseconds: 50));
       expect(server.broadcastedFrames, isNotEmpty);
+
+      // Scroll down to PhoneTiltCard and verify live tilt updates without overflow.
+      final tiltCard = find.byKey(const ValueKey('phone-tilt-card'));
+      await tester.scrollUntilVisible(
+        tiltCard,
+        120,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Parallel to table'), findsOneWidget);
+
+      tilt.emitGravity(2.0, -1.5, 9.5);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Tilted — level phone'), findsOneWidget);
     });
 
     testWidgets(

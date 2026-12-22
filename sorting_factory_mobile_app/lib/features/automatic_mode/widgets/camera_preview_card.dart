@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../encoding/grid_overlay.dart';
 import '../services/camera_feed_source.dart';
+import '../services/tilt_sensor_service.dart';
 
-/// Displays the live camera viewfinder with the square coordinate grid + red
-/// center square overlay, streaming status badge, and quick controls for torch
-/// lighting, 90° mount rotation and lens switching.
+/// Displays the live camera viewfinder with the optional square coordinate grid
+/// + red center square overlay, live tilt-angle pill, streaming status badge,
+/// and quick controls for grid toggle, torch lighting, 90° mount rotation and
+/// lens switching.
 class CameraPreviewCard extends StatelessWidget {
   const CameraPreviewCard({
     super.key,
@@ -15,6 +17,9 @@ class CameraPreviewCard extends StatelessWidget {
     required this.gridDivisions,
     required this.onRetry,
     required this.onRotate,
+    this.onToggleGrid,
+    this.tiltSensor,
+    this.tiltReading,
   });
 
   final CameraFeedSource camera;
@@ -23,52 +28,61 @@ class CameraPreviewCard extends StatelessWidget {
   final int gridDivisions;
   final VoidCallback onRetry;
   final VoidCallback onRotate;
+  final VoidCallback? onToggleGrid;
+  final TiltSensorService? tiltSensor;
+  final TiltReading? tiltReading;
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          AspectRatio(
-            aspectRatio: 16 / 10,
-            child: ColoredBox(
-              color: Colors.black,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  _ViewportBody(
-                    camera: camera,
-                    extraRotationDegrees: extraRotationDegrees,
-                    gridDivisions: gridDivisions,
-                    onRetry: onRetry,
-                  ),
-                  Positioned(
-                    top: 12,
-                    left: 12,
-                    right: 12,
-                    child: _OverlayHeader(
-                      isInitialized: camera.isInitialized,
-                      isStreaming: isStreaming,
-                      cameraLabel: camera.activeCameraLabel,
+    return RepaintBoundary(
+      child: Card(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AspectRatio(
+              aspectRatio: 16 / 10,
+              child: ColoredBox(
+                color: Colors.black,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    _ViewportBody(
+                      camera: camera,
                       extraRotationDegrees: extraRotationDegrees,
                       gridDivisions: gridDivisions,
+                      onRetry: onRetry,
                     ),
-                  ),
-                  if (camera.isInitialized)
                     Positioned(
-                      bottom: 10,
-                      right: 10,
-                      child: _CameraToolbar(
-                        camera: camera,
-                        onRotate: onRotate,
+                      top: 12,
+                      left: 12,
+                      right: 12,
+                      child: _OverlayHeader(
+                        isInitialized: camera.isInitialized,
+                        isStreaming: isStreaming,
+                        cameraLabel: camera.activeCameraLabel,
+                        extraRotationDegrees: extraRotationDegrees,
+                        gridDivisions: gridDivisions,
+                        tiltSensor: tiltSensor,
+                        tiltReading: tiltReading,
                       ),
                     ),
-                ],
+                    if (camera.isInitialized)
+                      Positioned(
+                        bottom: 10,
+                        right: 10,
+                        child: _CameraToolbar(
+                          camera: camera,
+                          isGridEnabled: gridDivisions > 0,
+                          onToggleGrid: onToggleGrid,
+                          onRotate: onRotate,
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -216,6 +230,8 @@ class _OverlayHeader extends StatelessWidget {
     required this.cameraLabel,
     required this.extraRotationDegrees,
     required this.gridDivisions,
+    this.tiltSensor,
+    this.tiltReading,
   });
 
   final bool isInitialized;
@@ -223,6 +239,8 @@ class _OverlayHeader extends StatelessWidget {
   final String? cameraLabel;
   final int extraRotationDegrees;
   final int gridDivisions;
+  final TiltSensorService? tiltSensor;
+  final TiltReading? tiltReading;
 
   @override
   Widget build(BuildContext context) {
@@ -248,17 +266,49 @@ class _OverlayHeader extends StatelessWidget {
         ),
         if (cameraLabel != null)
           _OverlayPill(background: Colors.black54, label: cameraLabel!),
-        if (gridDivisions > 0)
-          _OverlayPill(
-            background: Colors.black54,
-            label: 'Grid $gridDivisions×$gridDivisions · (0,0) Red',
-          ),
+        _OverlayPill(
+          background: Colors.black54,
+          label: gridDivisions > 0
+              ? 'Grid $gridDivisions×$gridDivisions · (0,0) Red'
+              : 'Grid off',
+        ),
+        if (tiltSensor != null)
+          ListenableBuilder(
+            listenable: tiltSensor!,
+            builder: (context, _) {
+              final live = tiltSensor!.reading;
+              if (live == null) return const SizedBox.shrink();
+              return _TiltPill(reading: live);
+            },
+          )
+        else if (tiltReading != null)
+          _TiltPill(reading: tiltReading!),
         if (extraRotationDegrees != 0)
           _OverlayPill(
             background: Colors.black54,
             label: '+$extraRotationDegrees°',
           ),
       ],
+    );
+  }
+}
+
+class _TiltPill extends StatelessWidget {
+  const _TiltPill({required this.reading});
+
+  final TiltReading reading;
+
+  @override
+  Widget build(BuildContext context) {
+    return _OverlayPill(
+      background: switch (reading.status) {
+        TiltAlignmentStatus.parallel => const Color(0xCC1B5E20),
+        TiltAlignmentStatus.nearlyParallel => const Color(0xCCE65100),
+        TiltAlignmentStatus.tilted => const Color(0xCCB71C1C),
+      },
+      label: reading.isParallel
+          ? 'Tilt ${reading.formattedTilt} · LEVEL'
+          : 'Tilt ${reading.formattedTilt}',
     );
   }
 }
@@ -306,10 +356,17 @@ class _OverlayPill extends StatelessWidget {
 }
 
 class _CameraToolbar extends StatelessWidget {
-  const _CameraToolbar({required this.camera, required this.onRotate});
+  const _CameraToolbar({
+    required this.camera,
+    required this.isGridEnabled,
+    required this.onRotate,
+    this.onToggleGrid,
+  });
 
   final CameraFeedSource camera;
+  final bool isGridEnabled;
   final VoidCallback onRotate;
+  final VoidCallback? onToggleGrid;
 
   @override
   Widget build(BuildContext context) {
@@ -321,7 +378,19 @@ class _CameraToolbar extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (onToggleGrid != null)
+            IconButton(
+              key: const ValueKey('toggle-grid-button'),
+              visualDensity: VisualDensity.compact,
+              tooltip: isGridEnabled ? 'Disable grid' : 'Enable grid',
+              onPressed: onToggleGrid,
+              icon: Icon(
+                isGridEnabled ? Icons.grid_on_rounded : Icons.grid_off_rounded,
+                color: isGridEnabled ? Colors.white : Colors.white54,
+              ),
+            ),
           IconButton(
+            visualDensity: VisualDensity.compact,
             tooltip: camera.isTorchOn ? 'Turn torch off' : 'Turn torch on',
             onPressed: camera.toggleTorch,
             icon: Icon(
@@ -332,6 +401,7 @@ class _CameraToolbar extends StatelessWidget {
             ),
           ),
           IconButton(
+            visualDensity: VisualDensity.compact,
             tooltip: 'Rotate stream 90°',
             onPressed: onRotate,
             icon: const Icon(
@@ -341,6 +411,7 @@ class _CameraToolbar extends StatelessWidget {
           ),
           if (camera.canSwitchCamera)
             IconButton(
+              visualDensity: VisualDensity.compact,
               tooltip: 'Switch camera',
               onPressed: camera.switchCamera,
               icon: const Icon(

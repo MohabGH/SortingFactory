@@ -24,15 +24,19 @@ class BleCommunicationService extends ScanningCommunicationService {
     CommunicationLog? log,
     this.scanTimeout = const Duration(seconds: 8),
     this.connectTimeout = const Duration(seconds: 15),
+    bool lazyInit = false,
   }) : log = log ?? CommunicationLog(),
        _ownsLog = log == null {
     _session.addListener(notifyListeners);
-    _init();
+    if (!lazyInit) {
+      ensureInitialized();
+    }
   }
 
   final Duration scanTimeout;
   final Duration connectTimeout;
   final bool _ownsLog;
+  bool _initialized = false;
 
   static final Guid _serviceGuid = Guid(SfraProtocol.serviceUuid);
   static final Guid _rxGuid = Guid(SfraProtocol.rxCharacteristicUuid);
@@ -51,6 +55,8 @@ class BleCommunicationService extends ScanningCommunicationService {
   bool _disposed = false;
 
   final Map<String, DiscoveredDevice> _found = {};
+  List<DiscoveredDevice>? _cachedDevices;
+  Timer? _scanNotifyTimer;
   Completer<DiscoveredDevice?>? _robotSearch;
 
   BluetoothDevice? _device;
@@ -133,11 +139,18 @@ class BleCommunicationService extends ScanningCommunicationService {
   bool get isScanning => _isScanning;
 
   @override
-  List<DiscoveredDevice> get discoveredDevices =>
-      _found.values.toList()..sort((a, b) {
+  List<DiscoveredDevice> get discoveredDevices {
+    final cached = _cachedDevices;
+    if (cached != null) return cached;
+    final sorted = _found.values.toList()
+      ..sort((a, b) {
         if (a.isRobot != b.isRobot) return a.isRobot ? -1 : 1;
         return b.rssi.compareTo(a.rssi);
       });
+    final frozen = List<DiscoveredDevice>.unmodifiable(sorted);
+    _cachedDevices = frozen;
+    return frozen;
+  }
 
   @override
   bool get canEnableAdapter =>
@@ -146,6 +159,13 @@ class BleCommunicationService extends ScanningCommunicationService {
   // ---------------------------------------------------------------------------
   // Initialisation & radio
   // ---------------------------------------------------------------------------
+
+  @override
+  void ensureInitialized() {
+    if (_initialized || _disposed) return;
+    _initialized = true;
+    unawaited(_init());
+  }
 
   Future<void> _init() async {
     try {
@@ -216,8 +236,12 @@ class BleCommunicationService extends ScanningCommunicationService {
 
   @override
   Future<void> startScan({bool onlyRobots = true}) async {
+    ensureInitialized();
     if (!_ensureRadio('scan')) return;
+    _scanNotifyTimer?.cancel();
+    _scanNotifyTimer = null;
     _found.clear();
+    _cachedDevices = const [];
     notifyListeners();
     try {
       await FlutterBluePlus.startScan(
@@ -252,6 +276,9 @@ class BleCommunicationService extends ScanningCommunicationService {
   }
 
   void _onScanResults(List<ScanResult> results) {
+    var notifyImmediately = false;
+    var rssiChanged = false;
+
     for (final r in results) {
       final adv = r.advertisementData;
       final name = adv.advName.isNotEmpty ? adv.advName : r.device.platformName;
@@ -263,10 +290,30 @@ class BleCommunicationService extends ScanningCommunicationService {
             name == SfraProtocol.deviceName ||
             adv.serviceUuids.contains(_serviceGuid),
       );
+      final prev = _found[device.id];
       _found[device.id] = device;
-      if (device.isRobot) _completeRobotSearch(device);
+      _cachedDevices = null;
+
+      if (device.isRobot) {
+        _completeRobotSearch(device);
+        notifyImmediately = true;
+      } else if (prev == null || prev.name != device.name) {
+        notifyImmediately = true;
+      } else if ((prev.rssi - device.rssi).abs() >= 3) {
+        rssiChanged = true;
+      }
     }
-    notifyListeners();
+
+    if (notifyImmediately) {
+      _scanNotifyTimer?.cancel();
+      _scanNotifyTimer = null;
+      notifyListeners();
+    } else if (rssiChanged && _scanNotifyTimer == null) {
+      _scanNotifyTimer = Timer(const Duration(milliseconds: 250), () {
+        _scanNotifyTimer = null;
+        notifyListeners();
+      });
+    }
   }
 
   void _completeRobotSearch(DiscoveredDevice? device) {
@@ -293,6 +340,7 @@ class BleCommunicationService extends ScanningCommunicationService {
 
   @override
   Future<void> connect() async {
+    ensureInitialized();
     if (_ready || _connecting) return;
     if (!_ensureRadio('connect')) return;
 
@@ -494,6 +542,8 @@ class BleCommunicationService extends ScanningCommunicationService {
   @override
   void dispose() {
     _disposed = true;
+    _scanNotifyTimer?.cancel();
+    _scanNotifyTimer = null;
     _adapterSub?.cancel();
     _scanningSub?.cancel();
     _resultsSub?.cancel();

@@ -9,23 +9,27 @@ import 'automatic_mode_controller.dart';
 import 'models/stream_config.dart';
 import 'services/camera_feed_source.dart';
 import 'services/camera_http_stream_server.dart';
+import 'services/tilt_sensor_service.dart';
 import 'widgets/browser_stream_card.dart';
 import 'widgets/camera_preview_card.dart';
+import 'widgets/phone_tilt_card.dart';
 import 'widgets/stream_telemetry_card.dart';
 
-/// Phone 1 (Camera Streamer): captures live video divided into uniform squares
-/// with a red middle reference square `(0, 0)` and serves it over an HTTP
-/// browser / MJPEG URL so the Laptop AI can classify objects and compute their
-/// coordinates.
+/// Phone 1 (Camera Streamer): captures live video (with an optional uniform
+/// square grid + red middle reference square `(0, 0)`), displays the phone's
+/// tilt angle relative to the table, and serves the video over an HTTP
+/// browser / MJPEG URL for the AI Laptop.
 class AutoCameraStreamPage extends StatefulWidget {
   const AutoCameraStreamPage({
     super.key,
     this.cameraSource,
+    this.tiltSensor,
     this.serverFactory,
     this.frameEncoder,
   });
 
   final CameraFeedSource? cameraSource;
+  final TiltSensorService? tiltSensor;
   final CameraHttpStreamServerFactory? serverFactory;
   final FrameEncoderCallback? frameEncoder;
 
@@ -42,6 +46,7 @@ class _AutoCameraStreamPageState extends State<AutoCameraStreamPage>
 
   late final AutomaticModeController _controller = AutomaticModeController(
     cameraSource: widget.cameraSource,
+    tiltSensor: widget.tiltSensor,
     serverFactory: widget.serverFactory,
     frameEncoder: widget.frameEncoder,
   );
@@ -126,13 +131,27 @@ class _AutoCameraStreamPageState extends State<AutoCameraStreamPage>
                 isStreaming: _controller.isRunning,
                 extraRotationDegrees: _controller.extraRotationDegrees,
                 gridDivisions: config.gridDivisions,
+                tiltSensor: _controller.tilt,
                 onRetry: () => unawaited(_controller.initializeCamera()),
                 onRotate: _controller.rotateQuarterTurn,
+                onToggleGrid: _controller.toggleGrid,
+              ),
+              const SectionHeader('Table alignment (phone tilt angle)'),
+              RepaintBoundary(
+                child: ListenableBuilder(
+                  listenable: _controller.tilt,
+                  builder: (context, _) => PhoneTiltCard(
+                    reading: _controller.tilt.reading,
+                    isAvailable: _controller.tilt.isAvailable,
+                  ),
+                ),
               ),
               const SectionHeader('Stream telemetry'),
-              StreamTelemetryCard(
-                stats: _controller.stats,
-                isRunning: _controller.isRunning,
+              RepaintBoundary(
+                child: StreamTelemetryCard(
+                  stats: _controller.stats,
+                  isRunning: _controller.isRunning,
+                ),
               ),
               const SectionHeader('How to connect'),
               const BrowserStreamGuideCard(),
@@ -182,8 +201,11 @@ class _ServerStatusBanner extends StatelessWidget {
         icon: Icons.videocam_rounded,
         message:
             controller.statusMessage ??
-            'Align the red middle square over the pick platform and start the '
-                'browser stream URL for the AI laptop.',
+            (controller.config.isGridEnabled
+                ? 'Level the phone parallel to the table, align the red middle '
+                      'square over the pick platform, and start the stream URL.'
+                : 'Level the phone parallel to the table (grid disabled) and '
+                      'start the browser stream URL for the AI laptop.'),
       ),
     };
   }

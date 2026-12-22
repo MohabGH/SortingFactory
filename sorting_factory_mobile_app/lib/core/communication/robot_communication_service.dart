@@ -109,4 +109,7 @@ abstract class ScanningCommunicationService extends RobotCommunicationService {
   bool get canEnableAdapter;
 
   Future<void> enableAdapter();
+
+  /// Lazily attaches platform streams when this transport becomes active.
+  void ensureInitialized() {}
 }

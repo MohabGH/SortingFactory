@@ -81,7 +81,7 @@ abstract final class AppDestinations {
       id: AppPageId.autoCameraStream,
       title: 'Camera Streamer',
       description:
-          'Stream the square-grid camera feed (red center square) via browser URL.',
+          'Stream live video (optional square grid + red center) with table-parallel tilt angle.',
       icon: Icons.videocam_outlined,
       selectedIcon: Icons.videocam_rounded,
       group: DestinationGroup.controlModes,

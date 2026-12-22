@@ -22,8 +22,15 @@ void main() {
         initialTransport: defaultTransport,
         services: {
           BluetoothTransportKind.classicSerial:
-              BluetoothSerialCommunicationService(log: log),
-          BluetoothTransportKind.ble: BleCommunicationService(log: log),
+              BluetoothSerialCommunicationService(
+                log: log,
+                lazyInit:
+                    defaultTransport != BluetoothTransportKind.classicSerial,
+              ),
+          BluetoothTransportKind.ble: BleCommunicationService(
+            log: log,
+            lazyInit: defaultTransport != BluetoothTransportKind.ble,
+          ),
         },
       ),
     ),

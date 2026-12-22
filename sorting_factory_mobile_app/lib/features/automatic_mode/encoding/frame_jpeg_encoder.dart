@@ -43,12 +43,18 @@ class RawCameraFrame {
       planes: [
         for (final plane in image.planes)
           RawFramePlane(
-            bytes: Uint8List.fromList(plane.bytes),
+            bytes: _fastCopyBytes(plane.bytes),
             bytesPerRow: plane.bytesPerRow,
             bytesPerPixel: plane.bytesPerPixel,
           ),
       ],
     );
+  }
+
+  static Uint8List _fastCopyBytes(Uint8List source) {
+    final copy = Uint8List(source.length);
+    copy.setRange(0, source.length, source);
+    return copy;
   }
 
   final int width;

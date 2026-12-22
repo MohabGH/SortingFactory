@@ -41,17 +41,21 @@ class StreamServerConfig {
 
   static const int defaultPort = 8080;
   static const int defaultMaxFps = 30;
+  static const int disabledGridDivisions = 0;
   static const int defaultGridDivisions = 5;
   static const List<int> supportedFpsOptions = [10, 15, 24, 30, 60];
-  static const List<int> supportedGridOptions = [3, 5, 7, 9];
+  static const List<int> supportedGridOptions = [0, 3, 5, 7, 9];
 
   final int port;
   final StreamQualityPreset quality;
   final int maxFps;
 
-  /// Odd number of uniform square cells across the shorter frame side, with
-  /// the center cell `(0, 0)` highlighted in red.
+  /// `0` when the grid overlay is disabled; otherwise an odd number of uniform
+  /// square cells across the shorter frame side with the center cell `(0, 0)`
+  /// highlighted in red.
   final int gridDivisions;
+
+  bool get isGridEnabled => gridDivisions > 0;
 
   /// Minimum interval between two encoded frames when viewers are connected.
   Duration get minFrameInterval =>
@@ -113,4 +117,31 @@ class StreamStats {
 
   String get resolutionLabel =>
       frameWidth > 0 && frameHeight > 0 ? '$frameWidth×$frameHeight' : '—';
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is StreamStats &&
+          other.activeViewers == activeViewers &&
+          other.framesSent == framesSent &&
+          other.framesDropped == framesDropped &&
+          other.bytesSent == bytesSent &&
+          other.lastFrameBytes == lastFrameBytes &&
+          other.currentFps == currentFps &&
+          other.kilobytesPerSecond == kilobytesPerSecond &&
+          other.frameWidth == frameWidth &&
+          other.frameHeight == frameHeight);
+
+  @override
+  int get hashCode => Object.hash(
+    activeViewers,
+    framesSent,
+    framesDropped,
+    bytesSent,
+    lastFrameBytes,
+    currentFps,
+    kilobytesPerSecond,
+    frameWidth,
+    frameHeight,
+  );
 }

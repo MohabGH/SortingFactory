@@ -116,7 +116,7 @@ void main() {
       expect(SfraProtocol.encode(const HomeCommand()), 'H');
       expect(SfraProtocol.encode(const SortCommand(SortItem.red)), 'R');
       expect(SfraProtocol.encode(const SortCommand(SortItem.plastic)), 'L');
-      expect(SfraProtocol.encode(const SortCommand(SortItem.glass)), 'Z');
+      expect(SfraProtocol.encode(const SortCommand(SortItem.metal)), 'Z');
       expect(SfraProtocol.encode(const EmergencyStopCommand()), 'E');
       expect(
         SfraProtocol.encode(const ClearEmergencyCommand()),
@@ -438,7 +438,7 @@ void main() {
         'CIRCLE',
         'PAPER',
         'PLASTIC',
-        'GLASS',
+        'METAL',
       ]) {
         await tester.scrollUntilVisible(
           find.text(label),
@@ -448,9 +448,9 @@ void main() {
         expect(find.text(label), findsOneWidget);
       }
 
-      await tester.ensureVisible(find.text('GLASS'));
+      await tester.ensureVisible(find.text('METAL'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('GLASS'));
+      await tester.tap(find.text('METAL'));
       await tester.pump();
       expect(service.written, ['Z']);
       service.reply('SORTING...');

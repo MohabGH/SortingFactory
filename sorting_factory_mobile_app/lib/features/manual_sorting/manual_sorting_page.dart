@@ -157,7 +157,7 @@ class _SortTile extends StatelessWidget {
     SortItem.circle: Icons.circle,
     SortItem.paper: Icons.description_rounded,
     SortItem.plastic: Icons.local_drink_rounded,
-    SortItem.glass: Icons.wine_bar_rounded,
+    SortItem.metal: Icons.hardware_rounded,
   };
 
   @override

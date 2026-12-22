@@ -7,6 +7,7 @@ import 'encoding/frame_jpeg_encoder.dart';
 import 'models/stream_config.dart';
 import 'services/camera_feed_source.dart';
 import 'services/camera_http_stream_server.dart';
+import 'services/tilt_sensor_service.dart';
 
 /// Function signature used to encode a raw camera frame into JPEG bytes.
 typedef FrameEncoderCallback =
@@ -23,11 +24,14 @@ typedef FrameEncoderCallback =
 class AutomaticModeController extends ChangeNotifier {
   AutomaticModeController({
     CameraFeedSource? cameraSource,
+    TiltSensorService? tiltSensor,
     CameraHttpStreamServerFactory? serverFactory,
     FrameEncoderCallback? frameEncoder,
     int encoderWorkers = 2,
   }) : camera = cameraSource ?? DeviceCameraFeedSource(),
        _ownsCamera = cameraSource == null,
+       tilt = tiltSensor ?? PlatformTiltSensorService(),
+       _ownsTilt = tiltSensor == null,
        _serverFactory = serverFactory ?? IoCameraHttpStreamServer.new,
        _customEncoder = frameEncoder,
        _maxConcurrentEncodes = frameEncoder != null ? 1 : encoderWorkers,
@@ -41,12 +45,15 @@ class AutomaticModeController extends ChangeNotifier {
 
   final CameraFeedSource camera;
   final bool _ownsCamera;
+  final TiltSensorService tilt;
+  final bool _ownsTilt;
   final CameraHttpStreamServerFactory _serverFactory;
   final FrameEncoderCallback? _customEncoder;
   final FrameEncoderPool? _encoderPool;
   final int _maxConcurrentEncodes;
 
   StreamServerConfig _config = const StreamServerConfig();
+  int _lastEnabledGridDivisions = StreamServerConfig.defaultGridDivisions;
   StreamServerState _serverState = StreamServerState.stopped;
   String? _statusMessage;
   StreamStats _stats = const StreamStats();
@@ -79,8 +86,9 @@ class AutomaticModeController extends ChangeNotifier {
 
   void _onCameraChanged() => _notifySafely();
 
-  /// Initializes the camera preview when entering Automatic Mode.
+  /// Initializes the camera preview and starts listening for phone tilt angles.
   Future<void> initializeCamera() async {
+    tilt.start();
     await camera.initialize(resolution: _config.quality.resolution);
   }
 
@@ -109,16 +117,33 @@ class AutomaticModeController extends ChangeNotifier {
     _notifySafely();
   }
 
-  /// Updates the square coordinate grid density immediately (even while live).
+  /// Updates the square coordinate grid density immediately (or `0` to disable
+  /// the grid overlay, even while live).
   void updateGridDivisions(int divisions) {
-    if (_config.gridDivisions == divisions) return;
+    final normalized = divisions <= 0
+        ? StreamServerConfig.disabledGridDivisions
+        : divisions;
+    if (normalized > 0) {
+      _lastEnabledGridDivisions = normalized;
+    }
+    if (_config.gridDivisions == normalized) return;
     _config = StreamServerConfig(
       port: _config.port,
       quality: _config.quality,
       maxFps: _config.maxFps,
-      gridDivisions: divisions,
+      gridDivisions: normalized,
     );
     _notifySafely();
+  }
+
+  /// Toggles the camera coordinate grid overlay off and back on to the last
+  /// selected grid density.
+  void toggleGrid() {
+    updateGridDivisions(
+      _config.isGridEnabled
+          ? StreamServerConfig.disabledGridDivisions
+          : _lastEnabledGridDivisions,
+    );
   }
 
   /// Cycles an extra 90° clockwise rotation offset for overhead camera mounts.
@@ -131,6 +156,9 @@ class AutomaticModeController extends ChangeNotifier {
   Future<void> startServer(StreamServerConfig serverConfig) async {
     if (isStarting || isRunning || _disposed) return;
 
+    if (serverConfig.gridDivisions > 0) {
+      _lastEnabledGridDivisions = serverConfig.gridDivisions;
+    }
     _config = serverConfig;
     _serverState = StreamServerState.starting;
     _statusMessage = 'Starting Wi-Fi HTTP stream server…';
@@ -166,7 +194,10 @@ class AutomaticModeController extends ChangeNotifier {
         return;
       }
 
-      await camera.startFrameStream(_onRawCameraFrame);
+      await camera.startFrameStream(
+        _onRawCameraFrame,
+        shouldCaptureFrame: _canAcceptNextCameraFrame,
+      );
       _startTelemetryWindow();
       _serverState = StreamServerState.running;
       final url = server.browserUrl ?? 'port ${serverConfig.port}';
@@ -231,9 +262,12 @@ class AutomaticModeController extends ChangeNotifier {
     _notifySafely();
   }
 
-  void _onRawCameraFrame(RawCameraFrame frame) {
+  /// Lightweight gate checked BEFORE copying native camera plane buffers on the
+  /// main UI isolate. Returns `false` (0 bytes allocated) whenever a frame
+  /// would be throttled by FPS/idle interval or dropped due to backpressure.
+  bool _canAcceptNextCameraFrame() {
     final server = _server;
-    if (!isRunning || server == null || _disposed) return;
+    if (!isRunning || server == null || _disposed) return false;
 
     final now = DateTime.now();
     final hasViewers = server.activeViewerCount > 0;
@@ -245,15 +279,20 @@ class AutomaticModeController extends ChangeNotifier {
     if (_hasInitialSnapshot &&
         last != null &&
         now.difference(last) < requiredInterval) {
-      return;
+      return false;
     }
 
     if (_activeEncodes >= _maxConcurrentEncodes) {
       if (hasViewers) _recordDroppedFrame();
-      return;
+      return false;
     }
+    return true;
+  }
 
-    _lastFrameStartedAt = now;
+  void _onRawCameraFrame(RawCameraFrame frame) {
+    if (!_canAcceptNextCameraFrame()) return;
+
+    _lastFrameStartedAt = DateTime.now();
     final seq = ++_nextFrameSeq;
     _activeEncodes++;
     unawaited(_encodeAndBroadcast(seq, frame));
@@ -385,7 +424,7 @@ class AutomaticModeController extends ChangeNotifier {
     _windowFrames = 0;
     _windowBytes = 0;
 
-    _stats = StreamStats(
+    final nextStats = StreamStats(
       activeViewers: _server?.activeViewerCount ?? _stats.activeViewers,
       framesSent: _stats.framesSent,
       framesDropped: _stats.framesDropped,
@@ -396,6 +435,8 @@ class AutomaticModeController extends ChangeNotifier {
       frameWidth: _stats.frameWidth,
       frameHeight: _stats.frameHeight,
     );
+    if (nextStats == _stats) return;
+    _stats = nextStats;
     _notifySafely();
   }
 
@@ -415,8 +456,10 @@ class AutomaticModeController extends ChangeNotifier {
     }
   }
 
-  /// Releases the camera and stops the server when the app moves to background.
+  /// Releases the camera, pauses the tilt sensor, and stops the server when the
+  /// app moves to background.
   Future<void> handleAppPaused() async {
+    tilt.stop();
     if (isRunning || isStarting) {
       await stopServer(
         reason: 'Stream server paused when the app moved to the background.',
@@ -425,9 +468,10 @@ class AutomaticModeController extends ChangeNotifier {
     await camera.pauseCamera();
   }
 
-  /// Re-opens the camera preview when returning to the foreground.
+  /// Re-opens the camera preview and tilt sensor when returning to foreground.
   Future<void> handleAppResumed() async {
     if (_disposed) return;
+    tilt.start();
     await camera.initialize(resolution: _config.quality.resolution);
   }
 
@@ -440,12 +484,16 @@ class AutomaticModeController extends ChangeNotifier {
     _disposed = true;
     _stopTelemetryWindow();
     camera.removeListener(_onCameraChanged);
+    tilt.stop();
     final server = _server;
     _server = null;
     if (server != null) {
       unawaited(server.stop());
     }
     _encoderPool?.dispose();
+    if (_ownsTilt) {
+      tilt.dispose();
+    }
     if (_ownsCamera) {
       camera.dispose();
     }

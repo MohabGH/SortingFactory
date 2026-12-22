@@ -91,28 +91,39 @@ class BrowserStreamCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 12),
-              DropdownButtonFormField<int>(
-                key: const ValueKey('stream-grid-dropdown'),
-                isExpanded: true,
-                initialValue: gridDivisions,
-                decoration: const InputDecoration(
-                  labelText: 'Coordinate square grid (red middle square)',
-                  prefixIcon: Icon(Icons.grid_4x4_rounded),
+              InputDecorator(
+                decoration: InputDecoration(
+                  labelText: 'Coordinate square grid',
+                  prefixIcon: Icon(
+                    gridDivisions > 0
+                        ? Icons.grid_4x4_rounded
+                        : Icons.grid_off_rounded,
+                  ),
                 ),
-                items: [
-                  for (final div in StreamServerConfig.supportedGridOptions)
-                    DropdownMenuItem(
-                      value: div,
-                      child: Text(
-                        '$div×$div squares · red center (0, 0)',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
-                onChanged: (val) {
-                  if (val != null) onGridDivisionsChanged(val);
-                },
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<int>(
+                    key: const ValueKey('stream-grid-dropdown'),
+                    isExpanded: true,
+                    isDense: true,
+                    value: gridDivisions,
+                    items: [
+                      for (final div in StreamServerConfig.supportedGridOptions)
+                        DropdownMenuItem(
+                          value: div,
+                          child: Text(
+                            div <= 0
+                                ? 'Off (grid disabled)'
+                                : '$div×$div squares · red center (0, 0)',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (val) {
+                      if (val != null) onGridDivisionsChanged(val);
+                    },
+                  ),
+                ),
               ),
               const SizedBox(height: 12),
               Row(

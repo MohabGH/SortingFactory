@@ -109,17 +109,21 @@ class BluetoothSerialCommunicationService extends ScanningCommunicationService {
     BluetoothSerialPlatform? platform,
     this.scanTimeout = const Duration(seconds: 10),
     this.connectTimeout = const Duration(seconds: 15),
+    bool lazyInit = false,
   }) : log = log ?? CommunicationLog(),
        _ownsLog = log == null,
        _platform = platform ?? MethodChannelBluetoothSerialPlatform() {
     _session.addListener(notifyListeners);
-    _init();
+    if (!lazyInit) {
+      ensureInitialized();
+    }
   }
 
   final Duration scanTimeout;
   final Duration connectTimeout;
   final BluetoothSerialPlatform _platform;
   final bool _ownsLog;
+  bool _initialized = false;
 
   @override
   final CommunicationLog log;
@@ -134,6 +138,8 @@ class BluetoothSerialCommunicationService extends ScanningCommunicationService {
   bool _disposed = false;
 
   final Map<String, DiscoveredDevice> _found = {};
+  List<DiscoveredDevice>? _cachedDevices;
+  Timer? _scanNotifyTimer;
   Completer<DiscoveredDevice?>? _robotSearch;
   ConnectedDeviceInfo? _connectedDevice;
   DiscoveredDevice? _lastDevice;
@@ -191,15 +197,29 @@ class BluetoothSerialCommunicationService extends ScanningCommunicationService {
   bool get isScanning => _isScanning;
 
   @override
-  List<DiscoveredDevice> get discoveredDevices =>
-      _found.values.toList()..sort((a, b) {
+  List<DiscoveredDevice> get discoveredDevices {
+    final cached = _cachedDevices;
+    if (cached != null) return cached;
+    final sorted = _found.values.toList()
+      ..sort((a, b) {
         if (a.isRobot != b.isRobot) return a.isRobot ? -1 : 1;
         if (a.isPaired != b.isPaired) return a.isPaired ? -1 : 1;
         return b.rssi.compareTo(a.rssi);
       });
+    final frozen = List<DiscoveredDevice>.unmodifiable(sorted);
+    _cachedDevices = frozen;
+    return frozen;
+  }
 
   @override
   bool get canEnableAdapter => _supported && _platform.isPlatformSupported;
+
+  @override
+  void ensureInitialized() {
+    if (_initialized || _disposed) return;
+    _initialized = true;
+    unawaited(_init());
+  }
 
   Future<void> _init() async {
     if (!_platform.isPlatformSupported) {
@@ -285,9 +305,28 @@ class BluetoothSerialCommunicationService extends ScanningCommunicationService {
       isRobot: isRobot,
       isPaired: bonded,
     );
+    final prev = _found[id];
     _found[id] = device;
-    if (isRobot) _completeRobotSearch(device);
-    notifyListeners();
+    _cachedDevices = null;
+
+    if (isRobot) {
+      _completeRobotSearch(device);
+    }
+
+    if (isRobot ||
+        prev == null ||
+        prev.name != device.name ||
+        prev.isPaired != device.isPaired) {
+      _scanNotifyTimer?.cancel();
+      _scanNotifyTimer = null;
+      notifyListeners();
+    } else if ((prev.rssi - device.rssi).abs() >= 3 &&
+        _scanNotifyTimer == null) {
+      _scanNotifyTimer = Timer(const Duration(milliseconds: 250), () {
+        _scanNotifyTimer = null;
+        notifyListeners();
+      });
+    }
   }
 
   void _completeRobotSearch(DiscoveredDevice? device) {
@@ -315,9 +354,13 @@ class BluetoothSerialCommunicationService extends ScanningCommunicationService {
 
   @override
   Future<void> startScan({bool onlyRobots = true}) async {
+    ensureInitialized();
     if (!_ensureRadio('scan')) return;
     _onlyRobotsFilter = onlyRobots;
+    _scanNotifyTimer?.cancel();
+    _scanNotifyTimer = null;
     _found.clear();
+    _cachedDevices = const [];
     notifyListeners();
     try {
       await _platform.startScan(timeout: scanTimeout);
@@ -333,6 +376,8 @@ class BluetoothSerialCommunicationService extends ScanningCommunicationService {
 
   @override
   Future<void> stopScan() async {
+    _scanNotifyTimer?.cancel();
+    _scanNotifyTimer = null;
     try {
       await _platform.stopScan();
     } catch (_) {}
@@ -357,6 +402,7 @@ class BluetoothSerialCommunicationService extends ScanningCommunicationService {
 
   @override
   Future<void> connect() async {
+    ensureInitialized();
     if (_ready || _connecting) return;
     if (!_ensureRadio('connect')) return;
 
@@ -507,6 +553,8 @@ class BluetoothSerialCommunicationService extends ScanningCommunicationService {
   @override
   void dispose() {
     _disposed = true;
+    _scanNotifyTimer?.cancel();
+    _scanNotifyTimer = null;
     _eventSub?.cancel();
     _completeRobotSearch(null);
     if (_ready) unawaited(_platform.disconnect().catchError((Object _) {}));

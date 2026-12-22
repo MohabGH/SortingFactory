@@ -190,13 +190,15 @@ class BannerCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (busy)
-                  Padding(
-                    padding: const EdgeInsets.all(2),
-                    child: SizedBox.square(
-                      dimension: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.5,
-                        color: iconColor ?? foreground,
+                  RepaintBoundary(
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: SizedBox.square(
+                        dimension: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          color: iconColor ?? foreground,
+                        ),
                       ),
                     ),
                   )

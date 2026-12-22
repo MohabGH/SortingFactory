@@ -37,6 +37,7 @@ class SwitchableCommunicationService extends ScanningCommunicationService {
   }) : assert(services.containsKey(initialTransport)),
        _services = Map.unmodifiable(services),
        _selectedKind = initialTransport {
+    _active.ensureInitialized();
     _active.addListener(_onActiveChanged);
   }
 
@@ -84,6 +85,7 @@ class SwitchableCommunicationService extends ScanningCommunicationService {
     } catch (_) {}
 
     _selectedKind = kind;
+    next.ensureInitialized();
     next.addListener(_onActiveChanged);
     _switching = false;
     log.info('Selected ${kind.label} (${kind.subtitle}).');

@@ -18,7 +18,6 @@ class SettingsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final service = CommunicationScope.of(context);
 
     return PageBody(
@@ -34,40 +33,59 @@ class SettingsPage extends StatelessWidget {
             _DeviceScanner(service: service),
           ],
           const SectionHeader('Robot arm'),
-          Card(
-            child: Column(
-              children: [
-                for (final (index, servo) in RobotArmConfig.servos.indexed)
-                  ListTile(
-                    leading: CircleAvatar(
-                      radius: 16,
-                      backgroundColor: theme.colorScheme.primaryContainer,
-                      foregroundColor: theme.colorScheme.onPrimaryContainer,
-                      child: Text('${index + 1}'),
-                    ),
-                    title: Text(servo.name),
-                    subtitle: Text(
-                      'Channel ${servo.id} · default ${servo.initialAngle}°',
-                    ),
-                    trailing: Text(
-                      '${servo.minAngle}° – ${servo.maxAngle}°',
-                      style: theme.textTheme.labelLarge,
-                    ),
-                  ),
-              ],
-            ),
-          ),
+          const _RobotArmSpecsCard(),
           const SectionHeader('Protocol'),
           const _ProtocolCard(),
           const SectionHeader('About'),
-          const Card(
-            child: ListTile(
-              leading: Icon(Icons.info_outline_rounded),
-              title: Text(AppInfo.name),
-              subtitle: Text('Version ${AppInfo.version}'),
-            ),
-          ),
+          const _AboutCard(),
         ],
+      ),
+    );
+  }
+}
+
+class _RobotArmSpecsCard extends StatelessWidget {
+  const _RobotArmSpecsCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      child: Column(
+        children: [
+          for (final (index, servo) in RobotArmConfig.servos.indexed)
+            ListTile(
+              leading: CircleAvatar(
+                radius: 16,
+                backgroundColor: theme.colorScheme.primaryContainer,
+                foregroundColor: theme.colorScheme.onPrimaryContainer,
+                child: Text('${index + 1}'),
+              ),
+              title: Text(servo.name),
+              subtitle: Text(
+                'Channel ${servo.id} · default ${servo.initialAngle}°',
+              ),
+              trailing: Text(
+                '${servo.minAngle}° – ${servo.maxAngle}°',
+                style: theme.textTheme.labelLarge,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AboutCard extends StatelessWidget {
+  const _AboutCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Card(
+      child: ListTile(
+        leading: Icon(Icons.info_outline_rounded),
+        title: Text(AppInfo.name),
+        subtitle: Text('Version ${AppInfo.version}'),
       ),
     );
   }
@@ -361,7 +379,7 @@ class _ProtocolCard extends StatelessWidget {
             'Manual sorting commands',
             'Bin 1: R (Red), S (Square), P (Paper)\n'
                 'Bin 2: B (Blue), T (Triangle), L (Plastic)\n'
-                'Bin 3: G (Green), C (Circle), Z (Glass)\n'
+                'Bin 3: G (Green), C (Circle), Z (Metal)\n'
                 'H / HOME → Return to HOME posture',
           ),
           row(

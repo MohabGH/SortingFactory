@@ -33,7 +33,10 @@ abstract class CameraFeedSource extends ChangeNotifier {
 
   Future<void> toggleTorch();
 
-  Future<void> startFrameStream(RawFrameCallback onFrame);
+  Future<void> startFrameStream(
+    RawFrameCallback onFrame, {
+    bool Function()? shouldCaptureFrame,
+  });
 
   Future<void> stopFrameStream();
 
@@ -49,6 +52,7 @@ class DeviceCameraFeedSource extends CameraFeedSource {
   ResolutionPreset _resolution = ResolutionPreset.medium;
   CameraController? _controller;
   RawFrameCallback? _activeCallback;
+  bool Function()? _shouldCaptureFrame;
 
   bool _initializing = false;
   bool _torchOn = false;
@@ -171,7 +175,7 @@ class DeviceCameraFeedSource extends CameraFeedSource {
     await _trySetFlashMode(controller, FlashMode.off);
 
     if (savedCallback != null) {
-      await _startStreamOnController(controller, savedCallback);
+      await _startStreamOnController(controller);
     }
   }
 
@@ -215,22 +219,26 @@ class DeviceCameraFeedSource extends CameraFeedSource {
   }
 
   @override
-  Future<void> startFrameStream(RawFrameCallback onFrame) async {
+  Future<void> startFrameStream(
+    RawFrameCallback onFrame, {
+    bool Function()? shouldCaptureFrame,
+  }) async {
     _activeCallback = onFrame;
+    _shouldCaptureFrame = shouldCaptureFrame;
     final controller = _controller;
     if (controller == null || !controller.value.isInitialized) return;
     if (controller.value.isStreamingImages) return;
-    await _startStreamOnController(controller, onFrame);
+    await _startStreamOnController(controller);
     _notifySafely();
   }
 
-  Future<void> _startStreamOnController(
-    CameraController controller,
-    RawFrameCallback onFrame,
-  ) async {
+  Future<void> _startStreamOnController(CameraController controller) async {
     await controller.startImageStream((CameraImage image) {
       final callback = _activeCallback;
       if (callback == null || _disposed) return;
+      // Gate BEFORE copying multi-megabyte plane buffers on the UI thread!
+      final gate = _shouldCaptureFrame;
+      if (gate != null && !gate()) return;
       final rotation = _computeRotationDegrees(controller);
       callback(
         RawCameraFrame.fromCameraImage(image, rotationDegrees: rotation),
@@ -257,6 +265,7 @@ class DeviceCameraFeedSource extends CameraFeedSource {
   @override
   Future<void> stopFrameStream() async {
     _activeCallback = null;
+    _shouldCaptureFrame = null;
     final controller = _controller;
     if (controller != null &&
         controller.value.isInitialized &&
@@ -318,6 +327,7 @@ class DeviceCameraFeedSource extends CameraFeedSource {
   void dispose() {
     _disposed = true;
     _activeCallback = null;
+    _shouldCaptureFrame = null;
     final controller = _controller;
     _controller = null;
     controller?.dispose();

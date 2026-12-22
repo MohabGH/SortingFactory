@@ -151,12 +151,29 @@ class SfraSession extends ChangeNotifier {
   }
 
   void _drainLines() {
-    while (true) {
-      final end = _buffer.indexOf(RegExp(r'[\r\n]'));
-      if (end == -1) return;
-      final line = _buffer.substring(0, end);
-      _buffer = _buffer.substring(end + 1);
+    var cursor = 0;
+    final len = _buffer.length;
+    while (cursor < len) {
+      var breakIdx = -1;
+      for (var i = cursor; i < len; i++) {
+        final code = _buffer.codeUnitAt(i);
+        if (code == 0x0D || code == 0x0A) {
+          breakIdx = i;
+          break;
+        }
+      }
+      if (breakIdx == -1) break;
+      final line = _buffer.substring(cursor, breakIdx);
+      cursor = breakIdx + 1;
+      if (cursor < len &&
+          _buffer.codeUnitAt(breakIdx) == 0x0D &&
+          _buffer.codeUnitAt(cursor) == 0x0A) {
+        cursor++;
+      }
       _handleLine(line);
+    }
+    if (cursor > 0) {
+      _buffer = cursor >= len ? '' : _buffer.substring(cursor);
     }
   }
 
