@@ -41,7 +41,7 @@ class ServoAngleField extends StatelessWidget {
                 backgroundColor: scheme.primaryContainer,
                 foregroundColor: scheme.onPrimaryContainer,
                 child: Text(
-                  '${index + 1}',
+                  '$index',
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
               ),

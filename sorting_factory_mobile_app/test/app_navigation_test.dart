@@ -142,23 +142,32 @@ void main() {
     expect(find.byType(SettingsPage), findsOneWidget);
   });
 
-  testWidgets('arm control lists Wrist roll as #4 and Wrist pitch as #5', (
-    tester,
-  ) async {
-    await tester.pumpWidget(const RobotArmApp());
-    await _selectFromDrawer(tester, 'Robotic Arm Control');
+  testWidgets(
+    'arm control orders servos 0..5 with Wrist pitch (#3) before Wrist roll (#4)',
+    (tester) async {
+      await tester.pumpWidget(const RobotArmApp());
+      await _selectFromDrawer(tester, 'Robotic Arm Control');
 
-    await tester.scrollUntilVisible(
-      find.text('Wrist pitch'),
-      100,
-      scrollable: find.byType(Scrollable).first,
-    );
-    final rollY = tester.getTopLeft(find.text('Wrist roll')).dy;
-    final pitchY = tester.getTopLeft(find.text('Wrist pitch')).dy;
-    expect(rollY, lessThan(pitchY));
-    expect(find.textContaining('Channel 4'), findsOneWidget);
-    expect(find.textContaining('Channel 3'), findsOneWidget);
-  });
+      expect(find.widgetWithText(CircleAvatar, '0'), findsOneWidget);
+      expect(find.widgetWithText(CircleAvatar, '1'), findsOneWidget);
+      expect(find.widgetWithText(CircleAvatar, '2'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.text('Gripper'),
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
+      final pitchY = tester.getTopLeft(find.text('Wrist pitch')).dy;
+      final rollY = tester.getTopLeft(find.text('Wrist roll')).dy;
+      expect(pitchY, lessThan(rollY));
+      expect(find.textContaining('Channel 3'), findsOneWidget);
+      expect(find.textContaining('Channel 4'), findsOneWidget);
+      expect(find.widgetWithText(CircleAvatar, '3'), findsOneWidget);
+      expect(find.widgetWithText(CircleAvatar, '4'), findsOneWidget);
+      expect(find.widgetWithText(CircleAvatar, '5'), findsOneWidget);
+      expect(find.widgetWithText(CircleAvatar, '6'), findsNothing);
+    },
+  );
 
   testWidgets('send all validates servo angles', (tester) async {
     await tester.pumpWidget(const RobotArmApp());

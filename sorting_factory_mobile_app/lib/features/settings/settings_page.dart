@@ -59,7 +59,7 @@ class _RobotArmSpecsCard extends StatelessWidget {
                 radius: 16,
                 backgroundColor: theme.colorScheme.primaryContainer,
                 foregroundColor: theme.colorScheme.onPrimaryContainer,
-                child: Text('${index + 1}'),
+                child: Text('$index'),
               ),
               title: Text(servo.name),
               subtitle: Text(
