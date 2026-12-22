@@ -267,8 +267,9 @@ class LaptopProtocolGuideCard extends StatelessWidget {
         subtitle: const Text('JSON message contract for Automatic Mode'),
         children: [
           row(
-            '1. Phone → Laptop (mode selected)',
-            '{"type":"select_mode","mode":"shape" | "color" | "material"}',
+            '1. Phone → ESP32 & Laptop (mode selected)',
+            '• To ESP32 (Bluetooth): A  →  ESP32 replies MODE:AUTO\n'
+                '• To Laptop (Wi-Fi): {"type":"select_mode","mode":"shape" | "color" | "material"}',
           ),
           row(
             '2. Laptop → Phone (classification + grid coordinate)',
@@ -277,7 +278,7 @@ class LaptopProtocolGuideCard extends StatelessWidget {
           ),
           row(
             '3. Phone → ESP32 & Laptop (sorting started)',
-            '• To ESP32 (Bluetooth): R / B / G | S / T / C | P / L / Z\n'
+            '• To ESP32 (Bluetooth): <Letter>,<X>,<Y>  (e.g. R,1,-1 | T,0,2 | Z,-1,0)\n'
                 '• To Laptop (Wi-Fi): {"type":"sort_started","mode":"color","code":"R","item":"red","bin":1,"coordinate":{"x":1,"y":-1}}',
           ),
           row(
@@ -286,8 +287,9 @@ class LaptopProtocolGuideCard extends StatelessWidget {
                 '• To Laptop: {"type":"sort_finished","status":"SORT_DONE","mode":"color","code":"R","item":"red","bin":1}',
           ),
           row(
-            '5. Phone → Laptop (mode exited → waiting mode)',
-            '{"type":"stop_mode","state":"waiting"}',
+            '5. Phone → ESP32 & Laptop (mode exited)',
+            '• To ESP32 (Bluetooth): 0  →  ESP32 replies MODE:STANDBY\n'
+                '• To Laptop (Wi-Fi): {"type":"stop_mode","state":"waiting"}',
           ),
           const SizedBox(height: 8),
         ],

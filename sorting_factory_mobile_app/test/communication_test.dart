@@ -82,6 +82,8 @@ class FakeRobotService extends RobotCommunicationService {
           ? 'MODE:MANUAL_MENU'
           : 'MODE:STANDBY';
       reply(next);
+    } else if (upper == 'A' || upper == 'AUTO') {
+      reply('MODE:AUTO');
     } else if (upper == 'M' || upper == 'MANUAL') {
       reply('MODE:MANUAL_MENU');
     } else if (upper == '1' || upper == 'ARM') {
@@ -117,6 +119,18 @@ void main() {
       expect(SfraProtocol.encode(const SortCommand(SortItem.red)), 'R');
       expect(SfraProtocol.encode(const SortCommand(SortItem.plastic)), 'L');
       expect(SfraProtocol.encode(const SortCommand(SortItem.metal)), 'Z');
+      expect(
+        SfraProtocol.encode(
+          const AutoSortCommand(item: SortItem.metal, x: 1, y: -2),
+        ),
+        'Z,1,-2',
+      );
+      expect(
+        SfraProtocol.encode(
+          const AutoSortCommand(item: SortItem.red, x: 1.5, y: -0.25),
+        ),
+        'R,1.5,-0.25',
+      );
       expect(SfraProtocol.encode(const EmergencyStopCommand()), 'E');
       expect(
         SfraProtocol.encode(const ClearEmergencyCommand()),
@@ -147,12 +161,23 @@ void main() {
     });
 
     test('classifies commands and replies', () {
+      expect(SfraProtocol.classify('a'), SfraCommandKind.enterAuto);
       expect(SfraProtocol.classify('m'), SfraCommandKind.enterManual);
       expect(SfraProtocol.classify('1'), SfraCommandKind.selectArmControl);
       expect(SfraProtocol.classify('2'), SfraCommandKind.selectManualSort);
       expect(SfraProtocol.classify('z'), SfraCommandKind.sort);
+      expect(SfraProtocol.classify('Z,1,-2'), SfraCommandKind.autoSort);
       expect(SfraProtocol.classify('stop'), SfraCommandKind.emergencyStop);
       expect(SfraProtocol.classify('0:90,4:120'), SfraCommandKind.angles);
+      expect(SfraProtocol.parseMode('MODE:AUTO'), RobotMode.auto);
+      expect(
+        SfraProtocol.nextModeCommand(RobotMode.standby, RobotMode.auto),
+        'A',
+      );
+      expect(
+        SfraProtocol.nextModeCommand(RobotMode.auto, RobotMode.standby),
+        '0',
+      );
 
       expect(SfraProtocol.parseResponse('Moving...'), DeviceResponse.moving);
       expect(SfraProtocol.parseResponse('SORTING...'), DeviceResponse.sorting);

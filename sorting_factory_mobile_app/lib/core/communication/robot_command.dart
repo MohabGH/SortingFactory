@@ -50,6 +50,24 @@ final class SortCommand extends RobotCommand {
   String toString() => 'SortCommand(${item.name})';
 }
 
+/// Commands the ESP32 in Automatic Mode (`MODE:AUTO`) to pick an object at
+/// grid coordinates `([x], [y])` and sort it into the bin of [item], encoded
+/// as `<Letter>,<X>,<Y>` (e.g. `Z,1,-2`).
+final class AutoSortCommand extends RobotCommand {
+  const AutoSortCommand({
+    required this.item,
+    required this.x,
+    required this.y,
+  });
+
+  final SortItem item;
+  final num x;
+  final num y;
+
+  @override
+  String toString() => 'AutoSortCommand(${item.code}, x: $x, y: $y)';
+}
+
 /// Freezes the arm immediately, in any mode.
 final class EmergencyStopCommand extends RobotCommand {
   const EmergencyStopCommand();

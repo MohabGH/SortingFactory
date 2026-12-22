@@ -74,12 +74,14 @@ class AutoClassifiedRecord {
 /// Orchestrates the Monitoring Phone handshake between the **Laptop AI** and
 /// the **ESP32 Robotic Arm**:
 ///
-///  1. Entering Shape, Color, or Material sends `select_mode` to the Laptop.
+///  1. Entering Shape, Color, or Material switches the ESP32 into `MODE:AUTO`
+///     (`A`) and sends `select_mode` to the Laptop.
 ///  2. Receiving a classification (+ grid coordinate) from the Laptop sends:
-///     * `SortCommand(item)` to the ESP32 (`R/B/G`, `S/T/C`, or `P/L/Z`)
+///     * `AutoSortCommand(item, x, y)` (`<Letter>,<X>,<Y>`) to the ESP32
 ///     * `sort_started` to the Laptop.
 ///  3. Receiving `SORT_DONE` from the ESP32 sends `sort_finished` to the Laptop.
-///  4. Exiting the mode sends `stop_mode` to return the Laptop to Waiting Mode.
+///  4. Exiting the mode sends `0` to return the ESP32 to `STANDBY` and
+///     `stop_mode` to return the Laptop to Waiting Mode.
 class AutoSortingCoordinator extends ChangeNotifier {
   AutoSortingCoordinator({
     required this.espService,
@@ -134,7 +136,7 @@ class AutoSortingCoordinator extends ChangeNotifier {
     }
     final espReady =
         espService.isConnected &&
-        espService.robotMode == RobotMode.manualSort &&
+        espService.robotMode == RobotMode.auto &&
         !espService.modeChangePending;
     if (!laptopService.isConnected || !espReady) {
       return AutoCyclePhase.awaitingReady;
@@ -299,7 +301,13 @@ class AutoSortingCoordinator extends ChangeNotifier {
       return;
     }
 
-    // 1. Record classification + coordinate and command ESP32 to start sorting.
+    // 1. Record classification + coordinate and command ESP32 (`<Letter>,<X>,<Y>`).
+    final coord = result.coordinate ?? const GridCoordinate(x: 0, y: 0);
+    final autoCmd = AutoSortCommand(
+      item: result.item,
+      x: coord.x,
+      y: coord.y,
+    );
     _pushRecord(
       mode: mode,
       result: result,
@@ -307,15 +315,13 @@ class AutoSortingCoordinator extends ChangeNotifier {
     );
     _activeSortingItem = result.item;
     _awaitingEspSortCompletion = true;
-    final coordSuffix = result.coordinate != null
-        ? ' at grid ${result.coordinate!.display}'
-        : '';
     _lastNotice =
-        'Classified ${result.item.label}$coordSuffix → Sorting into Bin ${result.item.bin}…';
+        'Classified ${result.item.label} at ${coord.display} → '
+        'Sent ${SfraProtocol.encode(autoCmd)} (Bin ${result.item.bin})…';
     _notifySafely();
 
     try {
-      await espService.send(SortCommand(result.item));
+      await espService.send(autoCmd);
     } on CommunicationException catch (e) {
       _awaitingEspSortCompletion = false;
       _activeSortingItem = null;
@@ -335,7 +341,7 @@ class AutoSortingCoordinator extends ChangeNotifier {
           LaptopProtocol.encodeSortStarted(
             result.item,
             mode: mode,
-            coordinate: result.coordinate,
+            coordinate: coord,
           ),
         );
       } on CommunicationException {
@@ -351,9 +357,9 @@ class AutoSortingCoordinator extends ChangeNotifier {
     if (espService.activity == RobotActivity.emergency) {
       return 'ESP32 is in Emergency Stop — clear emergency first.';
     }
-    if (espService.robotMode != RobotMode.manualSort ||
+    if (espService.robotMode != RobotMode.auto ||
         espService.modeChangePending) {
-      return 'ESP32 is still switching to sorting mode — wait a moment.';
+      return 'ESP32 is still switching to automatic mode — wait a moment.';
     }
     return null;
   }

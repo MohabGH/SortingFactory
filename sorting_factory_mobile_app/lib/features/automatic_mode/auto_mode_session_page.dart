@@ -17,9 +17,10 @@ import '../../shared/widgets/section_header.dart';
 /// ([AutoClassificationMode.shape], [AutoClassificationMode.color], or
 /// [AutoClassificationMode.material]).
 ///
-/// Entering this page switches the ESP32 into `MANUAL_SORT` (`M` → `2`) and
-/// sends `select_mode` to the Laptop. Leaving this page sends `stop_mode` so
-/// the Laptop stops its AI model and returns to Waiting Mode.
+/// Entering this page switches the ESP32 into `MODE:AUTO` (`A`) and sends
+/// `select_mode` to the Laptop. Leaving this page returns the ESP32 to
+/// `STANDBY` (`0`) and sends `stop_mode` so the Laptop stops its AI model and
+/// returns to Waiting Mode.
 class AutoModeSessionPage extends StatelessWidget {
   const AutoModeSessionPage({super.key, required this.mode});
 
@@ -39,10 +40,10 @@ class AutoModeSessionPage extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
               children: [
                 RobotStatusBanner(
-                  requiredMode: RobotMode.manualSort,
+                  requiredMode: RobotMode.auto,
                   readyMessage:
                       'ESP32 ready to execute ${mode.shortLabel.toLowerCase()} '
-                      'sorts from the AI laptop.',
+                      'auto-sorts (<Letter>,<X>,<Y>) from the AI laptop.',
                 ),
                 const SizedBox(height: 10),
                 _LaptopLinkBanner(
@@ -80,7 +81,7 @@ class AutoModeSessionPage extends StatelessWidget {
                   onPressed: () => sendRobotCommand(
                     context,
                     const HomeCommand(),
-                    requiredMode: RobotMode.manualSort,
+                    requiredMode: RobotMode.auto,
                   ),
                   icon: const Icon(Icons.home_rounded),
                   label: const Text('Return arm HOME'),

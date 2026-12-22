@@ -302,6 +302,8 @@ class FakeEspRobotService extends RobotCommunicationService {
       reply('MODE:STANDBY');
     } else if (upper == 'BACK') {
       reply('MODE:MANUAL_MENU');
+    } else if (upper == 'A') {
+      reply('MODE:AUTO');
     } else if (upper == 'M') {
       reply('MODE:MANUAL_MENU');
     } else if (upper == '2') {
@@ -809,7 +811,7 @@ void main() {
           expect(card, findsOneWidget);
         }
 
-        // 2. Enter Shape Mode: ESP32 syncs M -> 2 (MANUAL_SORT) and Laptop receives select_mode=shape.
+        // 2. Enter Shape Mode: ESP32 syncs 'A' -> MODE:AUTO and Laptop receives select_mode=shape.
         final shapeCard = find.widgetWithText(FeatureCard, 'Shape Mode');
         await tester.scrollUntilVisible(
           shapeCard,
@@ -822,8 +824,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
 
-        expect(esp.robotMode, RobotMode.manualSort);
-        expect(esp.written, ['M', '2']);
+        expect(esp.robotMode, RobotMode.auto);
+        expect(esp.written, ['A']);
         expect(laptop.sentPayloads, hasLength(1));
         expect(jsonDecode(laptop.sentPayloads.last), {
           'type': 'select_mode',
@@ -838,8 +840,8 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 50));
 
-        // Phone sent TWO signals: 'T' to ESP32 and 'sort_started' to Laptop!
-        expect(esp.written, ['T']);
+        // Phone sent TWO signals: 'T,1,-2' (<Letter>,<X>,<Y>) to ESP32 and 'sort_started' to Laptop!
+        expect(esp.written, ['T,1,-2']);
         expect(jsonDecode(laptop.sentPayloads.last), {
           'type': 'sort_started',
           'mode': 'shape',

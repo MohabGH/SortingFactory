@@ -50,17 +50,20 @@ enum SfraCommandKind {
   clearEmergency,
   exitToStandby,
   back,
+  enterAuto,
   enterManual,
   selectArmControl,
   selectManualSort,
   home,
   sort,
+  autoSort,
   angles,
   invalid;
 
   bool get isModeChange =>
       this == exitToStandby ||
       this == back ||
+      this == enterAuto ||
       this == enterManual ||
       this == selectArmControl ||
       this == selectManualSort;
@@ -120,6 +123,7 @@ abstract final class SfraProtocol {
   static const String cmdClearEmergency = 'CLEAR EMERGENCY';
   static const String cmdExit = '0';
   static const String cmdBack = 'BACK';
+  static const String cmdAuto = 'A';
   static const String cmdManual = 'M';
   static const String cmdArmControl = '1';
   static const String cmdManualSort = '2';
@@ -142,6 +146,35 @@ abstract final class SfraProtocol {
   static const String anglesFormat = 'servo:angle[,servo:angle…]';
   static const String example = '0:90,1:45';
 
+  /// Formats a numeric coordinate (`int` or `double`) cleanly without trailing
+  /// `.0` for integers (e.g. `1` -> `'1'`, `-2.0` -> `'-2'`, `1.5` -> `'1.5'`).
+  static String formatCoordinateValue(num value) {
+    final asDouble = value.toDouble();
+    if (asDouble == 0.0) return '0';
+    if (value is int || asDouble == asDouble.roundToDouble()) {
+      return '${asDouble.round()}';
+    }
+    var text = asDouble.toStringAsFixed(2);
+    while (text.contains('.') && (text.endsWith('0') || text.endsWith('.'))) {
+      final isDot = text.endsWith('.');
+      text = text.substring(0, text.length - 1);
+      if (isDot) break;
+    }
+    return text == '-0' ? '0' : text;
+  }
+
+  /// Parses an Automatic Mode `<Letter>,<X>,<Y>` command (e.g. `Z,1,-2`).
+  static ({SortItem item, num x, num y})? parseAutoSort(String raw) {
+    final parts = raw.trim().split(',');
+    if (parts.length != 3) return null;
+    final item = SortItem.fromCode(parts[0]);
+    if (item == null) return null;
+    final x = num.tryParse(parts[1].trim());
+    final y = num.tryParse(parts[2].trim());
+    if (x == null || y == null || !x.isFinite || !y.isFinite) return null;
+    return (item: item, x: x, y: y);
+  }
+
   /// Encodes [command] into the text expected by the firmware.
   static String encode(RobotCommand command) => switch (command) {
     SetServoAngleCommand(:final servoId, :final angle) => '$servoId:$angle',
@@ -151,6 +184,8 @@ abstract final class SfraProtocol {
           .join(','),
     HomeCommand() => cmdHome,
     SortCommand(:final item) => item.code,
+    AutoSortCommand(:final item, :final x, :final y) =>
+      '${item.code},${formatCoordinateValue(x)},${formatCoordinateValue(y)}',
     EmergencyStopCommand() => cmdEmergencyStop,
     ClearEmergencyCommand() => cmdClearEmergency,
     ModeCommand(:final code) => code,
@@ -170,6 +205,8 @@ abstract final class SfraProtocol {
         return SfraCommandKind.exitToStandby;
       case 'BACK':
         return SfraCommandKind.back;
+      case 'A' || 'AUTO':
+        return SfraCommandKind.enterAuto;
       case 'M' || 'MANUAL':
         return SfraCommandKind.enterManual;
       case '1' || 'ARM':
@@ -180,6 +217,7 @@ abstract final class SfraProtocol {
         return SfraCommandKind.home;
     }
     if (SortItem.fromCode(cmd) != null) return SfraCommandKind.sort;
+    if (parseAutoSort(cmd) != null) return SfraCommandKind.autoSort;
     if (validateAngles(cmd) == null) return SfraCommandKind.angles;
     return SfraCommandKind.invalid;
   }
@@ -193,6 +231,7 @@ abstract final class SfraProtocol {
       SfraCommandKind.clearEmergency => 'Clear emergency and resume',
       SfraCommandKind.exitToStandby => 'Exit to STANDBY (any mode)',
       SfraCommandKind.back => 'Go back one menu level',
+      SfraCommandKind.enterAuto => 'Enter automatic mode (from STANDBY)',
       SfraCommandKind.enterManual => 'Enter manual mode (from STANDBY)',
       SfraCommandKind.selectArmControl =>
         'Robotic arm control (from manual mode)',
@@ -201,6 +240,12 @@ abstract final class SfraProtocol {
       SfraCommandKind.sort => () {
         final item = SortItem.fromCode(raw)!;
         return 'Sort ${item.label} into bin ${item.bin} (manual sorting)';
+      }(),
+      SfraCommandKind.autoSort => () {
+        final parsed = parseAutoSort(raw)!;
+        final xStr = formatCoordinateValue(parsed.x);
+        final yStr = formatCoordinateValue(parsed.y);
+        return 'Auto-sort ${parsed.item.label} (bin ${parsed.item.bin}) at ($xStr, $yStr) (automatic mode)';
       }(),
       SfraCommandKind.angles => 'Move servos (robotic arm control)',
       SfraCommandKind.invalid =>
@@ -212,11 +257,13 @@ abstract final class SfraProtocol {
   /// Mode the firmware must be in to accept a command of [kind], or `null`
   /// when it is accepted in several modes / any mode.
   static RobotMode? requiredMode(SfraCommandKind kind) => switch (kind) {
+    SfraCommandKind.enterAuto ||
     SfraCommandKind.enterManual => RobotMode.standby,
     SfraCommandKind.selectArmControl ||
     SfraCommandKind.selectManualSort => RobotMode.manualMenu,
     SfraCommandKind.angles => RobotMode.armControl,
     SfraCommandKind.sort => RobotMode.manualSort,
+    SfraCommandKind.autoSort => RobotMode.auto,
     _ => null,
   };
 
@@ -226,6 +273,10 @@ abstract final class SfraProtocol {
     if (current == target || target == RobotMode.unknown) return null;
     return switch (target) {
       RobotMode.standby => cmdExit,
+      RobotMode.auto => switch (current) {
+        RobotMode.standby => cmdAuto,
+        _ => cmdExit,
+      },
       RobotMode.manualMenu => switch (current) {
         RobotMode.standby => cmdManual,
         RobotMode.armControl || RobotMode.manualSort => cmdBack,
@@ -324,6 +375,7 @@ abstract final class SfraProtocol {
     if (!text.startsWith(modePrefix)) return null;
     return switch (text.substring(modePrefix.length).trim()) {
       'STANDBY' => RobotMode.standby,
+      'AUTO' || 'AUTOMATIC' || 'AUTO_SORT' => RobotMode.auto,
       'MANUAL_MENU' => RobotMode.manualMenu,
       'ARM_CONTROL' => RobotMode.armControl,
       'MANUAL_SORT' => RobotMode.manualSort,

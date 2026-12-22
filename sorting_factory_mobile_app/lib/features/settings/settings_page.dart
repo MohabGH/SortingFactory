@@ -362,10 +362,16 @@ class _ProtocolCard extends StatelessWidget {
           row('TX (ESP32 → app, notify)', SfraProtocol.txCharacteristicUuid),
           row(
             'Modes',
-            'M / MANUAL → Manual menu\n'
+            'A / AUTO → Automatic mode\n'
+                'M / MANUAL → Manual menu\n'
                 '1 / ARM → Robotic arm control\n'
                 '2 / SORT → Manual sorting\n'
                 'BACK (up one level) · 0 / EXIT (Standby)',
+          ),
+          row(
+            'Automatic sorting commands (MODE:AUTO)',
+            '<Letter>,<X>,<Y> (e.g. Z,1,-2 or R,0,0)\n'
+                'Letters: R/B/G (Color) · S/T/C (Shape) · P/L/Z (Material)',
           ),
           row(
             'Arm control commands',

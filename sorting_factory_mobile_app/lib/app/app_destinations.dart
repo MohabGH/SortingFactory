@@ -96,7 +96,7 @@ abstract final class AppDestinations {
       selectedIcon: AutoClassificationMode.shape.selectedIcon,
       group: DestinationGroup.controlModes,
       parent: AppPageId.automaticMode,
-      robotMode: RobotMode.manualSort,
+      robotMode: RobotMode.auto,
       builder: (_) =>
           const AutoModeSessionPage(mode: AutoClassificationMode.shape),
     ),
@@ -108,7 +108,7 @@ abstract final class AppDestinations {
       selectedIcon: AutoClassificationMode.color.selectedIcon,
       group: DestinationGroup.controlModes,
       parent: AppPageId.automaticMode,
-      robotMode: RobotMode.manualSort,
+      robotMode: RobotMode.auto,
       builder: (_) =>
           const AutoModeSessionPage(mode: AutoClassificationMode.color),
     ),
@@ -120,7 +120,7 @@ abstract final class AppDestinations {
       selectedIcon: AutoClassificationMode.material.selectedIcon,
       group: DestinationGroup.controlModes,
       parent: AppPageId.automaticMode,
-      robotMode: RobotMode.manualSort,
+      robotMode: RobotMode.auto,
       builder: (_) =>
           const AutoModeSessionPage(mode: AutoClassificationMode.material),
     ),

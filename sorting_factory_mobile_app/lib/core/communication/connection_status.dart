@@ -67,14 +67,16 @@ enum RobotActivity {
 /// Operating mode of the firmware's menu state machine (`SystemMode`).
 ///
 /// ```text
-/// STANDBY ──M──▶ MANUAL_MENU ──1──▶ ARM_CONTROL
-///    ▲               │  ▲    └──2──▶ MANUAL_SORT
-///    └─────0/EXIT────┘  └───BACK─────┘
+///            ┌──A──▶ AUTO
+/// STANDBY ───┼──M──▶ MANUAL_MENU ──1──▶ ARM_CONTROL
+///    ▲       │          │  ▲     └──2──▶ MANUAL_SORT
+///    └─0/EXIT┴──────────┘  └────BACK─────┘
 /// ```
 enum RobotMode {
   /// Not known (not connected, or a mode command failed).
   unknown('Unknown'),
   standby('Standby'),
+  auto('Automatic mode'),
   manualMenu('Manual mode'),
   armControl('Robotic arm control'),
   manualSort('Manual sorting');
