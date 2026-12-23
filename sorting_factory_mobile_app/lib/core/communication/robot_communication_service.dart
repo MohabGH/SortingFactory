@@ -39,7 +39,7 @@ abstract class RobotCommunicationService extends ChangeNotifier {
   /// A mode command is waiting for its `MODE:` reply.
   bool get modeChangePending;
 
-  /// Remaining seconds before the ESP32's 60 s emergency timeout sends the
+  /// Remaining seconds before the ESP32's 30 s emergency timeout sends the
   /// arm HOME, or `null` when not in emergency stop.
   int? get emergencySecondsRemaining => null;
 

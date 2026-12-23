@@ -49,7 +49,7 @@ enum RobotActivity {
   sorting('Sorting…'),
 
   /// Emergency stop: the arm is frozen until `CLEAR EMERGENCY` is sent or
-  /// the firmware's 60 s timeout sends it back HOME.
+  /// the firmware's 30 s timeout sends it back HOME.
   emergency('Emergency stop');
 
   const RobotActivity(this.label);

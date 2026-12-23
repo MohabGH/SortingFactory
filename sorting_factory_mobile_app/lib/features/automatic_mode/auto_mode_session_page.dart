@@ -27,6 +27,7 @@ class AutoModeSessionPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final coordinator = AutoSortingScope.of(context);
     final laptop = LaptopScope.of(context);
     final requiredEspMode = coordinator.requiredEspMode;
@@ -81,8 +82,19 @@ class AutoModeSessionPage extends StatelessWidget {
                   ),
                   _HistoryCard(records: coordinator.history),
                 ],
-                const SizedBox(height: 16),
-                OutlinedButton.icon(
+              ],
+            ),
+          ),
+        ),
+        Material(
+          color: scheme.surfaceContainer,
+          child: PageBody(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+              child: SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  key: const ValueKey('auto-session-home-button'),
                   onPressed: () => sendRobotCommand(
                     context,
                     const HomeCommand(),
@@ -91,7 +103,7 @@ class AutoModeSessionPage extends StatelessWidget {
                   icon: const Icon(Icons.home_rounded),
                   label: const Text('Return arm HOME'),
                 ),
-              ],
+              ),
             ),
           ),
         ),

@@ -390,7 +390,7 @@ class _ProtocolCard extends StatelessWidget {
           ),
           row(
             'Emergency',
-            'E / STOP → Freeze immediately (60 s auto-HOME)\n'
+            'E / STOP → Freeze immediately (${SfraProtocol.emergencyTimeout.inSeconds} s auto-HOME)\n'
                 'CLEAR EMERGENCY / CLEAR → Resume',
           ),
           row(

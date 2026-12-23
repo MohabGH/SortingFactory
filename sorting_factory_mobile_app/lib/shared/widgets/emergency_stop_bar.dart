@@ -14,7 +14,7 @@ import 'page_body.dart';
 /// Outside the page `ListView` so it never scrolls off-screen. Pressing it
 /// sends `E` immediately (even while moving or sorting) to put
 /// `FinalManualModeP2.ino` into `STATE_EMERGENCY`. When active, it switches to
-/// the Emergency State panel with the 60 s auto-HOME countdown and a button to
+/// the Emergency State panel with the 30 s auto-HOME countdown and a button to
 /// send `CLEAR EMERGENCY`.
 class EmergencyStopBar extends StatelessWidget {
   const EmergencyStopBar({super.key});

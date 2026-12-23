@@ -31,7 +31,7 @@ enum DeviceResponse {
   /// `EMERGENCY_CLEARED` – resuming the interrupted motion.
   emergencyCleared,
 
-  /// `EMERGENCY_TIMEOUT -> Returning HOME` – 60 s elapsed, going HOME.
+  /// `EMERGENCY_TIMEOUT -> Returning HOME` – 30 s elapsed, going HOME.
   emergencyTimeout,
 
   /// `LOCKED: Send CLEAR EMERGENCY` – command refused during emergency.
@@ -84,7 +84,7 @@ enum SfraCommandKind {
 ///    letters of [SortItem] and `H` / `HOME`
 ///  * `BACK` goes up one level, `0` / `EXIT` returns to STANDBY.
 ///  * `E` / `STOP` (any time) freezes the arm; `CLEAR EMERGENCY` / `CLEAR`
-///    resumes. After 60 s without CLEAR the arm returns HOME by itself.
+///    resumes. After 30 s without CLEAR the arm returns HOME by itself.
 ///
 /// Commands arriving while the arm moves are rejected with `BUSY`.
 abstract final class SfraProtocol {
@@ -116,7 +116,7 @@ abstract final class SfraProtocol {
   static const Duration servoStepInterval = Duration(milliseconds: 50);
 
   /// Firmware waits this long in emergency before returning HOME.
-  static const Duration emergencyTimeout = Duration(seconds: 60);
+  static const Duration emergencyTimeout = Duration(seconds: 30);
 
   // Commands --------------------------------------------------------------
   static const String cmdEmergencyStop = 'E';

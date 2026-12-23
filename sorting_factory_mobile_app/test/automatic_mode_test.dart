@@ -837,6 +837,21 @@ void main() {
           find.widgetWithText(FeatureCard, 'Camera Streamer'),
           findsOneWidget,
         );
+        // Pinned "Return arm HOME" button on Automatic Mode hub works from STANDBY:
+        // steps into MODE:AUTO ('A'), sends 'H', and returns to STANDBY ('0') on DONE.
+        final hubHomeBtn = find.byKey(const ValueKey('auto-hub-home-button'));
+        expect(hubHomeBtn, findsOneWidget);
+        await tester.tap(hubHomeBtn);
+        await tester.pump();
+        expect(esp.written, ['A', 'H']);
+        esp.reply('Moving...');
+        await tester.pump();
+        esp.reply('DONE');
+        await tester.pumpAndSettle();
+        expect(esp.written, ['A', 'H', '0']);
+        expect(esp.robotMode, RobotMode.standby);
+        esp.written.clear();
+
         for (final modeTitle in ['Shape Mode', 'Color Mode', 'Material Mode']) {
           final card = find.widgetWithText(FeatureCard, modeTitle);
           await tester.scrollUntilVisible(
@@ -862,6 +877,19 @@ void main() {
 
         expect(esp.robotMode, RobotMode.auto);
         expect(esp.written, ['A']);
+
+        // Pinned "Return arm HOME" button is immediately visible on Shape Mode without scrolling.
+        final sessionHomeBtn = find.byKey(
+          const ValueKey('auto-session-home-button'),
+        );
+        expect(sessionHomeBtn, findsOneWidget);
+        await tester.tap(sessionHomeBtn);
+        await tester.pump();
+        expect(esp.written, ['A', 'H']);
+        esp.reply('Moving...');
+        esp.reply('DONE');
+        await tester.pump();
+
         expect(laptop.sentPayloads, hasLength(1));
         expect(jsonDecode(laptop.sentPayloads.last), {
           'type': 'select_mode',

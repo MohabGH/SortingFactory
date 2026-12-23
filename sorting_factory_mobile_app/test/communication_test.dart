@@ -384,7 +384,7 @@ void main() {
     );
 
     testWidgets(
-      'Emergency Stop freezes with 60s countdown and resumes or times out',
+      'Emergency Stop freezes with 30s countdown and resumes or times out',
       (tester) async {
         final service = await startApp(tester);
         await tester.tap(find.widgetWithText(FeatureCard, 'Manual Mode'));
@@ -410,12 +410,12 @@ void main() {
 
         expect(service.activity, RobotActivity.emergency);
         expect(find.text('EMERGENCY STOP ACTIVE'), findsOneWidget);
-        expect(find.text('E-STOP 60s'), findsOneWidget);
-        expect(find.textContaining('60s'), findsWidgets);
+        expect(find.text('E-STOP 30s'), findsOneWidget);
+        expect(find.textContaining('30s'), findsWidgets);
 
         // Countdown ticks down every second.
         await tester.pump(const Duration(seconds: 5));
-        expect(find.text('E-STOP 55s'), findsOneWidget);
+        expect(find.text('E-STOP 25s'), findsOneWidget);
 
         // Resume via CLEAR EMERGENCY continues the interrupted move until DONE.
         await tester.tap(find.text('Clear emergency & resume'));
@@ -429,7 +429,7 @@ void main() {
         await tester.pump();
         expect(service.activity, RobotActivity.idle);
 
-        // Trigger another Emergency Stop and simulate the 60s auto-HOME timeout.
+        // Trigger another Emergency Stop and simulate the 30s auto-HOME timeout.
         await tester.tap(find.text('EMERGENCY STOP'));
         await tester.pump();
         service.reply('EMERGENCY_STOPPED');
@@ -525,7 +525,7 @@ void main() {
       service.reply('EMERGENCY_STOPPED');
       await tester.pump();
       expect(find.text('RESUME'), findsOneWidget);
-      expect(find.text('E-STOP 60s'), findsOneWidget);
+      expect(find.text('E-STOP 30s'), findsOneWidget);
 
       // Open log menu and clear.
       await tester.tap(find.byTooltip('Log options'));

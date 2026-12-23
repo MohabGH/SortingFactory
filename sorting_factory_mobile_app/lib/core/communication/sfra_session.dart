@@ -52,7 +52,7 @@ class SfraSession extends ChangeNotifier {
   /// A mode command was sent and its `MODE:` reply has not arrived yet.
   bool get modeChangePending => _modeChangePending;
 
-  /// Seconds remaining in the firmware's 60 s emergency timeout before
+  /// Seconds remaining in the firmware's 30 s emergency timeout before
   /// auto-returning HOME, or `null` when not in emergency stop.
   int? get emergencySecondsRemaining =>
       _activity == RobotActivity.emergency ? _emergencySecondsLeft : null;
